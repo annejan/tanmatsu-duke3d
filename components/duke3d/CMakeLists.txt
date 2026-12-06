@@ -1,0 +1,227 @@
+# Chocolate Duke3D as an ESP-IDF component.
+#
+# The game and engine sources come from the chocolate/ submodule, unchanged.
+# Upstream builds with automake; this file lists the sources that a Unix
+# build compiles (the Makefile.am files), without the network code and
+# without the two files that need SDL_mixer: port/dsl_tanmatsu.c and
+# port/music_tanmatsu.cpp take their place. shim/ has the SDL 1.2 headers
+# (from sdl12-compat) and port/ implements the part of SDL 1.2 that the
+# engine uses on top of the badge.
+
+set(C ${CMAKE_CURRENT_LIST_DIR}/chocolate)
+set(GEN ${CMAKE_CURRENT_BINARY_DIR}/generated)
+
+if(NOT EXISTS ${C}/Engine/src/engine.c)
+    message(FATAL_ERROR "Chocolate Duke3D is missing. Run: git submodule update --init")
+endif()
+
+# Build a patched copy of the upstream source file ${rel}. The other
+# arguments are pairs of text to find and text to put in its place. If
+# upstream changes and a text is not found, the configure step stops.
+function(duke_patched_copy rel)
+    file(READ ${C}/${rel} text)
+    set(pairs ${ARGN})
+    list(LENGTH pairs n)
+    math(EXPR last "${n} - 1")
+    foreach(i RANGE 0 ${last} 2)
+        math(EXPR j "${i} + 1")
+        list(GET pairs ${i} from)
+        list(GET pairs ${j} to)
+        string(FIND "${text}" "${from}" at)
+        if(at EQUAL -1)
+            message(FATAL_ERROR "${rel} changed upstream: \"${from}\" is gone. Check the patch in ${CMAKE_CURRENT_LIST_FILE}")
+        endif()
+        string(REPLACE "${from}" "${to}" text "${text}")
+    endforeach()
+    get_filename_component(name ${rel} NAME)
+    file(WRITE ${GEN}/${name}.new "${text}")
+    configure_file(${GEN}/${name}.new ${GEN}/${name} COPYONLY)
+endfunction()
+
+# The Build engine. filesystem.c and tiles.c are patched copies, see below.
+# dummy_multi.c and network.c (with USER_DUMMY_NETWORK,
+# from unix_compat.h) are the single-player stand-ins for mmulti.c.
+set(engine_srcs
+    ${C}/Engine/src/cache.c
+    ${C}/Engine/src/display.c
+    ${C}/Engine/src/draw.c
+    ${C}/Engine/src/dummy_multi.c
+    ${C}/Engine/src/engine.c
+    ${C}/Engine/src/fixedPoint_math.c
+    ${C}/Engine/src/network.c
+    ${GEN}/filesystem.c
+    ${GEN}/tiles.c
+)
+
+# The game. game.c, config.c and global.c are patched copies, see below.
+set(game_srcs
+    ${C}/Game/src/actors.c
+    ${C}/Game/src/animlib.c
+    ${C}/Game/src/console.c
+    ${C}/Game/src/control.c
+    ${C}/Game/src/cvar_defs.c
+    ${C}/Game/src/cvars.c
+    ${C}/Game/src/gamedef.c
+    ${C}/Game/src/keyboard.c
+    ${C}/Game/src/menues.c
+    ${C}/Game/src/player.c
+    ${C}/Game/src/premap.c
+    ${C}/Game/src/rts.c
+    ${C}/Game/src/scriplib.c
+    ${C}/Game/src/sector.c
+    ${C}/Game/src/sounds.c
+    ${GEN}/game.c
+    ${GEN}/config.c
+    ${GEN}/global.c
+)
+
+# The Apogee Sound System's digital sound half ("MultiVoc"). mvreverb.c is a
+# patched copy, see below. Upstream's library also has usrhooks.c, which
+# its linker leaves out: the game has those functions itself (sounds.c).
+set(audio_srcs
+    ${C}/Game/src/audiolib/fx_man.c
+    ${C}/Game/src/audiolib/ll_man.c
+    ${C}/Game/src/audiolib/multivoc.c
+    ${C}/Game/src/audiolib/mv_mix.c
+    ${C}/Game/src/audiolib/nodpmi.c
+    ${C}/Game/src/audiolib/pitch.c
+    ${C}/Game/src/audiolib/user.c
+    ${GEN}/mvreverb.c
+)
+
+# Port code that includes the engine's own headers, and is built like the
+# engine.
+set(port_engine_srcs
+    port/dsl_tanmatsu.c
+    port/duke_engine_tanmatsu.c
+)
+
+set(port_srcs
+    port/audio.c
+    port/crashlog.c
+    port/display.c
+    port/duke_tanmatsu.c
+    port/music_tanmatsu.cpp
+    port/sdl12_audio.c
+    port/sdl12_core.c
+    port/sdl12_events.c
+    port/sdl12_video.c
+    port/sdlog.c
+    port/usb_mouse.c
+)
+
+# A text to find or to put in its place cannot have a semicolon in it: CMake
+# would take it for two.
+
+# findGRPToUse() reads dirent's d_namlen, which only the BSDs have.
+duke_patched_copy(Game/src/game.c
+    "dukeGRP_Match(dirEntry->d_name,dirEntry->d_namlen)" "dukeGRP_Match(dirEntry->d_name,strlen(dirEntry->d_name))")
+
+# The GRP file (port/duke_engine_tanmatsu.c):
+#  - the game tells its versions apart by the checksum of the whole file,
+#    which upstream reads from end to end at start-up. A file with the size
+#    of an original GRP file is not read;
+#  - the file of the 20th Anniversary World Tour counts as the Atomic
+#    Edition's;
+#  - reads go through an aligned window on the file.
+duke_patched_copy(Engine/src/filesystem.c
+    "while((j=read(archive->fileDescriptor, crcBuffer, sizeof(crcBuffer))))" "while(!duke_tanmatsu_known_grp(archive->fileDescriptor, &archive->crc32) && (j=read(archive->fileDescriptor, crcBuffer, sizeof(crcBuffer))))"
+    "groupefil_crc32[grpSet.num] = archive->crc32" "groupefil_crc32[grpSet.num] = archive->crc32 = duke_tanmatsu_grp_crc(archive->crc32)"
+    "leng = read(archive->fileDescriptor,buffer,leng)" "leng = duke_tanmatsu_grp_read(archive->fileDescriptor, archive->fileOffsets[openFile->fd] + openFile->cursor, buffer, leng)")
+
+# The game starts in 640x480 when it has no settings yet. 320x200 is the
+# mode it was made for, and the fastest.
+duke_patched_copy(Game/src/config.c
+    "MixRate = 44100" "MixRate = 22050"
+    "int32 ScreenWidth = 640" "int32 ScreenWidth = 320"
+    "int32 ScreenHeight = 480" "int32 ScreenHeight = 200")
+
+# Error() prints why the game stops, for a console that the badge does not
+# have. The port shows the text on the panel (port/duke_tanmatsu.c).
+duke_patched_copy(Game/src/global.c
+    "vprintf(error, argptr)" "duke_tanmatsu_error(error, argptr)")
+
+# The engine makes its cache, for pictures and sounds, as large as all the
+# pictures in the GRP file together: 20 MB for the Atomic Edition, of the
+# badge's 32 MB. The DOS game ran in 8 MB.
+duke_patched_copy(Engine/src/tiles.c
+    "cachesize = max(artsize,1048576)" "cachesize = min(max(artsize,1048576), DUKE_CACHE_SIZE)")
+
+# (config.c, above) Upstream mixes at 44100 Hz whatever the settings say.
+# Duke's sounds are 8 to 22 kHz: mix at 22050 Hz, which halves the work, and
+# let port/sdl12_audio.c bring it to the codec's 44100 Hz.
+
+# MV_FPReverb() returns with reverbMutex locked when there is no delay
+# buffer.
+duke_patched_copy(Game/src/audiolib/mvreverb.c
+    "printf(\"Error! MV_FPReverb() delay==0\\n\")" "printf(\"Error! MV_FPReverb() delay==0\\n\"), SDL_mutexV(reverbMutex)")
+
+idf_component_register(
+    SRCS ${engine_srcs} ${game_srcs} ${audio_srcs} ${port_engine_srcs} ${port_srcs}
+    INCLUDE_DIRS port
+    PRIV_INCLUDE_DIRS shim ${C}/Engine/src ${C}/Game/src
+    PRIV_REQUIRES adlmidi badge-bsp badge_hid bootloader_support esp_driver_i2s esp_lcd esp_driver_ppa esp_mm esp_timer
+    LDFRAGMENTS linker.lf
+)
+
+target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    PLATFORM_UNIX
+    # The engine's cache for pictures and sounds, see the patch of tiles.c
+    DUKE_CACHE_SIZE=12582912
+)
+
+# Options for upstream's sources:
+#  - gnu17: the code defines its own true and false, and has K&R-style
+#    declarations that C23 no longer takes;
+#  - no warnings: upstream code is not ours to fix;
+#  - -fpermissive: GCC 14 made old C sloppiness (implicit declarations,
+#    int/pointer mixes) errors; upstream's desktop compilers still accept it;
+#  - -fcommon: variables are defined in headers;
+#  - -fsigned-char: upstream was only ever run on x86, where char is signed.
+#    On RISC-V it is unsigned;
+#  - -fwrapv-pointer and -fno-aggressive-loop-optimizations: the engine does
+#    pointer arithmetic past the ends of its buffers and counts on it
+#    wrapping (draw.c), as upstream's configure.ac says;
+#  - port/duke_prefix.h makes int32_t an int and answers the game's
+#    questions on the console.
+set(engine_opts
+    -std=gnu17
+    -w
+    -fpermissive
+    -fcommon
+    -fsigned-char
+    -fno-strict-aliasing
+    -fwrapv-pointer
+    -fno-aggressive-loop-optimizations
+    -include ${CMAKE_CURRENT_LIST_DIR}/port/duke_prefix.h
+)
+set_source_files_properties(${engine_srcs} ${game_srcs} ${audio_srcs} ${port_engine_srcs}
+    PROPERTIES COMPILE_OPTIONS "${engine_opts}")
+
+# Upstream builds premap.c without optimization: "Starting a new game will
+# lead to a crash if premap.o was built with -O1/-O2/-O3" (Makefile.am).
+# The cause was never found. It only loads levels.
+set_property(SOURCE ${C}/Game/src/premap.c APPEND PROPERTY COMPILE_OPTIONS -O0)
+
+# The mixer and the reverb calculate every sample in double precision. The
+# P4's FPU is single precision, so that is all done in software, and it does
+# not keep up. Single precision is more than the 16 bit output needs:
+# port/duke_audio_prefix.h makes double a float for these files.
+set_property(SOURCE ${audio_srcs} APPEND PROPERTY COMPILE_OPTIONS
+    -include ${CMAKE_CURRENT_LIST_DIR}/port/duke_audio_prefix.h -fsingle-precision-constant)
+# The patched copy finds its headers where the original is. Only for
+# #include "...": that folder has an assert.h of its own.
+set_property(SOURCE ${GEN}/mvreverb.c APPEND PROPERTY COMPILE_OPTIONS
+    -iquote ${C}/Game/src/audiolib)
+
+target_compile_options(${COMPONENT_LIB} PRIVATE -O2)
+
+# exit() goes back to the launcher, and relative paths are taken from the
+# game folder on the SD card (port/duke_tanmatsu.c).
+foreach(sym exit fopen open opendir stat access unlink remove rename mkdir)
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=${sym}")
+endforeach()
+# Keep a crash report for the next run (port/crashlog.c)
+if(NOT DUKE_RELEASE)
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")
+endif()

@@ -1,0 +1,96 @@
+version = 1
+
+# Duke Nukem 3D for Tanmatsu has two licences, like Chocolate Duke3D: the
+# Build engine is under Ken Silverman's BUILD licence
+# (LICENSES/LicenseRef-BUILD.txt), and the game is under the GPL version 2 or
+# later. The port and libADLMIDI are under the GPL version 3 or later. The
+# root LICENSE file explains this and has both texts. Source files carry
+# their own SPDX headers; this file covers the rest.
+
+# The app, its build glue and its metadata.
+[[annotations]]
+path = [
+    "main/**",
+    "metadata/**",
+    "components/duke3d/**",
+    "README.md",
+    "REUSE.toml",
+    ".gitmodules",
+    ".github/**",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# The licence text: an explanation, BUILDLIC.TXT and the GPL.
+[[annotations]]
+path = ["LICENSE", "metadata/LICENSE"]
+precedence = "override"
+SPDX-FileCopyrightText = ["1993-1997 Ken Silverman", "2007 Free Software Foundation, Inc.", "2026 Anne Jan Brouwer"]
+SPDX-License-Identifier = "GPL-3.0-or-later AND LicenseRef-BUILD"
+
+# The icons are made from Chocolate Duke3D's icon (Game/duke_icon.png).
+[[annotations]]
+path = "metadata/icon*.png"
+precedence = "override"
+SPDX-FileCopyrightText = "Chocolate Duke3D contributors"
+SPDX-License-Identifier = "GPL-2.0-or-later"
+
+# Chocolate Duke3D, a git submodule:
+# https://github.com/fabiensanglard/chocolate_duke3D
+# The game (Game/) is GPL-2.0-or-later. The Build engine (Engine/) is under
+# the BUILD licence. Engine/src/enet, which this app does not build, is MIT.
+[[annotations]]
+path = "components/duke3d/chocolate/**"
+precedence = "closest"
+SPDX-FileCopyrightText = ["1993-1997 Ken Silverman", "1994-1995 Apogee Software, Ltd.", "1996, 2003 3D Realms Entertainment", "Chocolate Duke3D contributors"]
+SPDX-License-Identifier = "GPL-2.0-or-later AND LicenseRef-BUILD AND MIT"
+
+# The SDL 1.2 headers, from sdl12-compat.
+[[annotations]]
+path = "components/duke3d/shim/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "1997-2026 Sam Lantinga"
+SPDX-License-Identifier = "Zlib"
+
+# libADLMIDI, a git submodule: https://github.com/Wohlstand/libADLMIDI
+# Mostly GPL-3.0-or-later; the emulators, sequencer, file formats and
+# containers have the other licences its README lists.
+[[annotations]]
+path = "components/adlmidi/libADLMIDI/**"
+precedence = "closest"
+SPDX-FileCopyrightText = ["2010-2014 Joel Yliluoma", "2015-2026 Vitaly Novichkov and contributors"]
+SPDX-License-Identifier = "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.1-or-later AND MIT AND BSL-1.0"
+
+# The libADLMIDI ESP-IDF component glue, made to be shared with other badge
+# apps.
+[[annotations]]
+path = ["components/adlmidi/CMakeLists.txt", "components/adlmidi/linker.lf"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
+SPDX-License-Identifier = "MIT"
+
+# USB HID host for mice and keyboards, from tanmatsu-lara. The sources carry
+# their own SPDX headers.
+[[annotations]]
+path = "components/badge_hid/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2025 Badge.Team"
+SPDX-License-Identifier = "MIT"
+
+# The build scaffolding comes from Nicolai Electronics' tanmatsu-template,
+# which is CC0-1.0.
+[[annotations]]
+path = [
+    "Makefile",
+    "CMakeLists.txt",
+    "esp_idf_project_configuration.json",
+    "dependencies.lock",
+    ".gitignore",
+    "partition_tables/**",
+    "sdkconfigs/**",
+    "main/idf_component.yml",
+]
+precedence = "override"
+SPDX-FileCopyrightText = ["2024 Nicolai Electronics", "2026 Anne Jan Brouwer"]
+SPDX-License-Identifier = "CC0-1.0"

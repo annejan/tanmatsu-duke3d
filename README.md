@@ -1,0 +1,169 @@
+# Duke Nukem 3D for Tanmatsu
+
+Duke Nukem 3D (1996) for the Tanmatsu badge (ESP32-P4) from Nicolai
+Electronics and Badge.Team. The game runs on
+[Chocolate Duke3D](https://github.com/fabiensanglard/chocolate_duke3D), a
+portable version of the source code that 3D Realms released in 2003, with the
+Build engine's software renderer.
+
+> **Status: work in progress.** The game plays on the Tanmatsu, with sound,
+> music and a USB mouse, at about 45 frames per second. It is little tested:
+> only the start of the first level, with the Atomic Edition.
+
+The app also builds for the Konsool, which is the same hardware.
+
+## Game data
+
+This repository and the app do not include game data. Copy `DUKE3D.GRP` to
+`/duke3d` on the SD card.
+
+These versions work:
+
+- The Atomic Edition (version 1.5). Steam's "Megaton Edition" keeps the file
+  in `steamapps/common/Duke Nukem 3D/gameroot/classic`. It does not have to
+  be installed in DOSBox first.
+- The 20th Anniversary World Tour from Steam, which keeps the file in
+  `steamapps/common/Duke Nukem 3D Twentieth Anniversary World Tour`. The app
+  plays it as the Atomic Edition: the fifth episode is not in this file.
+- The full version 1.3D and the Plutonium Pak (version 1.4).
+- The shareware version 1.3D, which has the first episode.
+
+The music plays on an emulated OPL3 FM chip, as on a Sound Blaster, with the
+instruments of the DOS game.
+
+The game keeps its settings (`duke3d.cfg`) and saved games in `/duke3d`.
+
+## Controls
+
+The keys are Duke Nukem 3D's own. The defaults are:
+
+| Key | Action |
+|---|---|
+| Arrow keys | Walk and turn |
+| Left space bar | Fire (left Ctrl) |
+| Middle space bar | Open doors, use switches (space) |
+| Right space bar | Strafe: the arrow keys step sideways (left Alt) |
+| Comma, period | Step left, right |
+| A, Z | Jump, crouch |
+| Shift | Run or walk |
+| 1 to 0 | Weapons |
+| Apostrophe, semicolon | Next, previous weapon |
+| Fn + up, down arrow | Look up, down (Page Up, Page Down) |
+| Fn + left, right arrow | Aim up, down (Home, End) |
+| Enter | Use the inventory item |
+| [ and ] | Previous, next inventory item |
+| Tab | Map |
+| - and = | Smaller, larger picture |
+| Esc | Menu |
+| F1 to F6 | The game's F1 to F6: help, save, load, and so on |
+| Fn + F1 to F6 | The game's F7 to F12 |
+| Volume keys | Speaker volume |
+| Fn + F | Show or hide the frame rate |
+
+You can change them in Options, Keyboard Setup.
+
+A USB mouse in the USB-A port turns and fires, as in the DOS game. A USB
+keyboard also works.
+
+To stop playing, choose Quit Game in the main menu: the badge then returns
+to the launcher. The power button also returns to the launcher, but then the
+game does not save its settings.
+
+## Building
+
+Install ESP-IDF v6.0.2 (`make prepare`), or put the path of an existing copy
+in a file called `.IDF_PATH`. Then:
+
+```sh
+git clone --recursive https://github.com/annejan/tanmatsu-duke3d.git
+cd tanmatsu-duke3d
+make build DEVICE=tanmatsu
+make badgelink                      # once, gets the upload tool
+make install DEVICE=tanmatsu        # upload the app over USB
+make run DEVICE=tanmatsu            # start it
+```
+
+Use `DEVICE=konsool` for the Konsool.
+
+This is the debug build. It writes a log to `/sd/duke3d/log.txt` and the
+game's messages to `/sd/duke3d/stdout.txt`. After a crash, it writes a
+report to the log of the next run. Add `RELEASE=1` to `make build` and
+`make install` for the release build, which leaves all that out.
+
+## How it works
+
+- `components/duke3d/chocolate` is Chocolate Duke3D as a git submodule,
+  without changes. Upstream builds with automake.
+  `components/duke3d/CMakeLists.txt` lists the sources instead. It also
+  makes patched copies of a few of them at configure time: each patch is a
+  text to find and a text to put in its place, and the configure step stops
+  when upstream no longer has the text.
+- Chocolate Duke3D uses SDL 1.2. `shim/` has the SDL 1.2 headers from
+  [sdl12-compat](https://github.com/libsdl-org/sdl12-compat), and
+  `port/sdl12_*.c` implements the part of SDL 1.2 that the engine uses:
+  - `sdl12_video.c` converts the game's 8-bit picture to RGB565 through
+    the palette. `display.c` (from tanmatsu-redalert) then uses the P4's
+    Pixel Processing Accelerator (PPA) on the second core to scale and
+    rotate the picture onto the 800×480 panel.
+  - `sdl12_events.c` converts the BSP's PC scancodes into SDL 1.2 key
+    events, and the USB mouse (`usb_mouse.c`, `components/badge_hid`) into
+    SDL 1.2 mouse events.
+  - `sdl12_audio.c` converts the game's 22050 Hz sound to the codec's
+    44100 Hz 16-bit stereo. `audio.c` sends it to the codec.
+- The game's sound library (the Apogee Sound System's MultiVoc) mixes into a
+  buffer that a sound card driver plays. `port/dsl_tanmatsu.c` is that
+  driver, in place of upstream's SDL_mixer one. The mixer calculates in
+  `double`, and the P4 only has a single-precision FPU:
+  `port/duke_audio_prefix.h` makes it calculate in `float`.
+- Upstream plays the music through SDL_mixer. `port/duke_engine_tanmatsu.c`
+  has the game's music functions instead, and `port/music_tanmatsu.cpp`
+  plays each song on [libADLMIDI](https://github.com/Wohlstand/libADLMIDI).
+  The audio task on the second core adds the music to the game's sound.
+  The OPL3 runs at 22050 Hz.
+- `components/adlmidi` builds libADLMIDI (a git submodule) as an ESP-IDF
+  component that other badge apps can use. It has only the DOSBox OPL3
+  emulator, which runs from IRAM, and only the instrument banks that the app
+  asks for. Its `CMakeLists.txt` lists the options.
+- The game tells its versions apart by the checksum of the whole GRP file,
+  which takes long to read from an SD card. `port/duke_engine_tanmatsu.c`
+  knows the original files by their size. It also reads from the GRP file
+  through a buffer that suits the SD card driver.
+- ESP-IDF has no working directory. `port/duke_tanmatsu.c` puts
+  `/sd/duke3d` in front of the game's relative paths. It also starts the
+  game on a task with a 256 KB stack in PSRAM. When the game exits, the
+  badge returns to the launcher.
+- `port/duke_prefix.h` is included before every game source. The toolchain
+  makes `int32_t` a `long`, and the game expects an `int`.
+- `linker.lf` puts the game's static data in PSRAM.
+
+## Licence
+
+Duke Nukem 3D for Tanmatsu has two licences, like Chocolate Duke3D:
+
+- The Build engine is copyright (c) 1993-1997 Ken Silverman, and is under
+  his BUILD licence. It permits distribution free of charge only: no
+  commercial use.
+- The game is under the GNU General Public License, version 2 or later. The
+  port and libADLMIDI are under version 3 or later, so that is the licence
+  of the app as a whole.
+
+[LICENSE](LICENSE) has both texts.
+
+| Part | Licence |
+|---|---|
+| Build engine (`components/duke3d/chocolate/Engine`) | BUILD licence (`LICENSES/LicenseRef-BUILD.txt`) |
+| Duke Nukem 3D (`components/duke3d/chocolate/Game`) | GPL-2.0-or-later |
+| Tanmatsu port (`main/`, `components/duke3d/port/`) | GPL-3.0-or-later |
+| `port/display.c`, `port/display.h` (from tanmatsu-lara) | MIT |
+| `port/sdlog.c`, `port/sdlog.h`, `port/audio.c`, `port/audio.h` (from tanmatsu-lara) | BSD-2-Clause |
+| SDL 1.2 headers (`components/duke3d/shim/`) | Zlib |
+| libADLMIDI (`components/adlmidi/libADLMIDI`) | GPL-3.0-or-later, with parts under GPL-2.0-or-later, LGPL-2.1-or-later, MIT and BSL-1.0 |
+| libADLMIDI component glue (`components/adlmidi`) | MIT |
+| USB HID host (`components/badge_hid`) | MIT, and Unlicense or CC0-1.0 |
+| Build scaffolding from tanmatsu-template | CC0-1.0 |
+
+The project follows the [REUSE](https://reuse.software/) specification. Run
+`reuse --include-submodules lint` to check.
+
+Duke Nukem is a trademark of Gearbox Software. This project is not
+affiliated with or endorsed by Gearbox Software, 3D Realms or Ken Silverman.

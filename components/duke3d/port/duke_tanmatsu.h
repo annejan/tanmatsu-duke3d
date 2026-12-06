@@ -1,0 +1,28 @@
+// SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Starts Chocolate Duke3D on the badge.
+
+#pragma once
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define DUKE_SD_MOUNT "/sd"
+// The game's folder as the user sees it on the SD card, and as the app does.
+#define DUKE_FOLDER   "/duke3d"
+#define DUKE_DATA_DIR DUKE_SD_MOUNT DUKE_FOLDER
+
+/// Start the game on its own task. Returns at once.
+///
+/// When the game stops with an error message, it calls `show_error` with the
+/// text. `show_error` shows it, waits for the user and does not return.
+void duke_tanmatsu_start(void (*show_error)(const char* message));
+
+/// Leave the game and return to the launcher. Does not return.
+void duke_tanmatsu_quit(void);
+
+#ifdef __cplusplus
+}
+#endif
