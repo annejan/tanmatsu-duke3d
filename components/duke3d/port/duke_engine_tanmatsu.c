@@ -80,6 +80,44 @@ void duke_tanmatsu_mouse_defaults(void) {
     CONTROL_MapButton(gamefunc_Next_Weapon, 4, false);
 }
 
+// A mode in the settings that the port does not have becomes 640x480 in the
+// engine (_setgamemode() in Engine/src/display.c), which is the slowest
+// one. It becomes 320x200 here.
+void duke_tanmatsu_mode_default(void) {
+    static const int modes[][2] = {{320, 200}, {320, 240}, {640, 350}, {640, 400}, {640, 480}};
+    for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+        if (ScreenWidth == modes[i][0] && ScreenHeight == modes[i][1]) {
+            return;
+        }
+    }
+    ESP_LOGW(TAG, "No %dx%d mode: 320x200 instead", (int)ScreenWidth, (int)ScreenHeight);
+    ScreenWidth  = 320;
+    ScreenHeight = 200;
+}
+
+bool duke_tanmatsu_menu(int* menu, int* row) {
+    *menu = current_menu;
+    *row  = probey;
+    return (ps[myconnectindex].gm & MODE_MENU) != 0;
+}
+
+#ifndef DUKE_RELEASE
+// For the log: what the video set-up menu holds, when it changes. `changed`
+// is the menu's own flag for a resolution that is chosen and not yet set
+// with Enter. Returns `bars`, which the menu calculates in the same line
+// (see the patch of menues.c in CMakeLists.txt).
+int duke_tanmatsu_video_menu(int changed, int mode, int bars) {
+    static int before = -1;
+    const int  now    = (changed << 16) | (mode << 8) | (probey & 0xFF);
+    if (now != before) {
+        before = now;
+        ESP_LOGI(TAG, "Video menu: row %d, mode %d (%dx%d)%s", (int)probey, mode, (int)validmodexdim[mode],
+                 (int)validmodeydim[mode], changed ? ", Enter sets it" : "");
+    }
+    return bars;
+}
+#endif
+
 // The GRP file
 
 // The game tells its versions apart by the CRC-32 of the whole GRP file, and

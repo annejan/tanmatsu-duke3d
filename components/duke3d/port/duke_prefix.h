@@ -31,6 +31,16 @@ int duke_tanmatsu_getchar(void);
 // Gives the mouse buttons something to do when the settings do not
 // (port/duke_engine_tanmatsu.c).
 void duke_tanmatsu_mouse_defaults(void);
+// Takes a screen size out of the settings that the port does not have.
+void duke_tanmatsu_mode_default(void);
+
+// The video set-up menu tells the log what it holds, in the debug build
+// (port/duke_engine_tanmatsu.c).
+#ifdef DUKE_RELEASE
+#define duke_tanmatsu_video_menu(changed, mode, bars) (bars)
+#else
+int duke_tanmatsu_video_menu(int changed, int mode, int bars);
+#endif
 
 // Error() gives its text to the port, for the panel (port/duke_tanmatsu.c).
 #include <stdarg.h>

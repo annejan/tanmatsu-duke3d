@@ -15,9 +15,11 @@ extern "C" {
 void usb_mouse_start(void);
 
 // What the mouse did since the last call. `buttons` has bit 0 for the left
-// button, bit 1 for the right and bit 2 for the middle. False when there is
-// no mouse, or nothing changed.
-bool usb_mouse_poll(int* dx, int* dy, int* wheel, uint8_t* buttons);
+// button, bit 1 for the right and bit 2 for the middle. `changed` has the
+// same bits for the buttons that went down or up since the last call: a
+// button that is in `changed` and the same as before did both. False when
+// there is no mouse, or nothing changed.
+bool usb_mouse_poll(int* dx, int* dy, int* wheel, uint8_t* buttons, uint8_t* changed);
 
 #ifdef __cplusplus
 }

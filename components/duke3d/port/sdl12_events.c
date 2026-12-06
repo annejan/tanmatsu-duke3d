@@ -30,11 +30,16 @@
 
 #include "audio.h"
 #include "bsp/input.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "sdl12_tanmatsu.h"
 #include "usb_mouse.h"
+
+#ifndef DUKE_RELEASE
+static char const TAG[] = "sdl-events";
+#endif
 
 typedef struct {
     uint16_t pc;
@@ -234,6 +239,8 @@ static int repeat_delay_ms, repeat_interval_ms;
 static SDLKey repeat_sym = SDLK_UNKNOWN;
 static int64_t repeat_next_us;
 
+static bool fn_held;  // the badge's Fn key is down
+
 static void push_key(SDLKey sym, bool pressed)
 {
     if (sym == SDLK_UNKNOWN) {
@@ -247,6 +254,14 @@ static void push_key(SDLKey sym, bool pressed)
         mod_state = (SDLMod)(mod_state ^ KMOD_CAPS);
     }
     key_state[sym] = pressed ? SDL_PRESSED : SDL_RELEASED;
+#ifndef DUKE_RELEASE
+    int menu, row;
+    if (duke_tanmatsu_menu(&menu, &row)) {
+        // Few keys, and what a menu did with one is otherwise not in the log.
+        ESP_LOGI(TAG, "Key %d %s in menu %d, row %d%s", (int)sym, pressed ? "down" : "up", menu, row,
+                 fn_held ? ", Fn held" : "");
+    }
+#endif
 
     SDL_Event ev;
     memset(&ev, 0, sizeof(ev));
@@ -349,6 +364,12 @@ Uint8 SDL_GetRelativeMouseState(int* x, int* y)
 
 static void push_mouse_button(Uint8 button, bool pressed)
 {
+#ifndef DUKE_RELEASE
+    int menu, row;
+    if (duke_tanmatsu_menu(&menu, &row)) {
+        ESP_LOGI(TAG, "Mouse button %d %s in menu %d, row %d", (int)button, pressed ? "down" : "up", menu, row);
+    }
+#endif
     SDL_Event ev;
     memset(&ev, 0, sizeof(ev));
     ev.type = pressed ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
@@ -357,11 +378,42 @@ static void push_mouse_button(Uint8 button, bool pressed)
     push(&ev);
 }
 
+// Tell the game that a mouse button (0 left, 1 right, 2 middle) is down or
+// up, when that is news to it. The engine turns a button off by flipping
+// its bit (sdl_mouse_button_filter() in Engine/src/display.c), so it must
+// not get the same event two times.
+static void mouse_button(int b, bool pressed)
+{
+    static const Uint8 sdl_button[3] = {SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT, SDL_BUTTON_MIDDLE};
+    if (((mouse_buttons & SDL_BUTTON(sdl_button[b])) != 0) == pressed) {
+        return;
+    }
+    mouse_buttons = (Uint8)(pressed ? (mouse_buttons | SDL_BUTTON(sdl_button[b]))
+                                    : (mouse_buttons & ~SDL_BUTTON(sdl_button[b])));
+    push_mouse_button(sdl_button[b], pressed);
+}
+
 static void poll_mouse(void)
 {
+    static uint8_t before;  // the buttons at the last report: bit 0 left, bit 1 right, bit 2 middle
+    // A click that began and ended between two frames. The game looks at
+    // the buttons one time in a frame, and events that undo each other
+    // before that are no click to it. So it gets the first half at once,
+    // and the second half two frames later.
+    static uint8_t  owed;
+    static unsigned owed_frame;
+    if (owed != 0 && sdl12_video_frame_number() - owed_frame >= 2) {
+        for (int b = 0; b < 3; b++) {
+            if (owed & (1 << b)) {
+                mouse_button(b, (before >> b) & 1);
+            }
+        }
+        owed = 0;
+    }
+
     int dx, dy, wheel;
-    uint8_t now;  // bit 0 left, bit 1 right, bit 2 middle
-    if (!usb_mouse_poll(&dx, &dy, &wheel, &now)) {
+    uint8_t now, changed;
+    if (!usb_mouse_poll(&dx, &dy, &wheel, &now, &changed)) {
         return;
     }
     if (dx != 0 || dy != 0) {
@@ -375,14 +427,14 @@ static void poll_mouse(void)
         ev.motion.yrel = (Sint16)dy;
         push(&ev);
     }
-    static const Uint8 sdl_button[3] = {SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT, SDL_BUTTON_MIDDLE};
-    static uint8_t before;
     for (int b = 0; b < 3; b++) {
+        const bool pressed = (now >> b) & 1;
         if ((now ^ before) & (1 << b)) {
-            const bool pressed = (now >> b) & 1;
-            mouse_buttons = (Uint8)(pressed ? (mouse_buttons | SDL_BUTTON(sdl_button[b]))
-                                            : (mouse_buttons & ~SDL_BUTTON(sdl_button[b])));
-            push_mouse_button(sdl_button[b], pressed);
+            mouse_button(b, pressed);
+        } else if ((changed & (1 << b)) && !(owed & (1 << b))) {
+            mouse_button(b, !pressed);
+            owed       |= (uint8_t)(1 << b);
+            owed_frame  = sdl12_video_frame_number();
         }
     }
     before = now;
@@ -407,9 +459,6 @@ int SDL_ShowCursor(int toggle)
 
 // Badge input
 
-static bool fn_held;
-static uint8_t badge_spaces;    // one bit for each of the badge's space keys that is down
-static bool    usb_space_down;  // the space bar of a USB keyboard
 
 // Keys that are another key with Fn held. `sent` is what the key sent when
 // it went down, so that it releases the same key whatever Fn does in the
@@ -443,16 +492,9 @@ static void handle_scancode(uint32_t code)
     const bool release = (code & BSP_INPUT_SCANCODE_RELEASE_MODIFIER) != 0;
     code &= ~(uint32_t)BSP_INPUT_SCANCODE_RELEASE_MODIFIER;
     if (code == BSP_INPUT_SCANCODE_SPACE) {
-        // The badge's three space keys come as navigation events, which are
-        // in the queue before this scancode. A USB keyboard sends only the
-        // scancode.
-        if (!release && badge_spaces == 0 && !usb_space_down) {
-            usb_space_down = true;
-            push_key(SDLK_SPACE, true);
-        } else if (release && usb_space_down && badge_spaces == 0) {
-            usb_space_down = false;
-            push_key(SDLK_SPACE, false);
-        }
+        // The badge's three space keys, and the space bar of a USB keyboard
+        // (components/badge_hid), also come as navigation events: those are
+        // the ones that count.
         return;
     }
     if (code == BSP_INPUT_SCANCODE_FN) {
@@ -468,33 +510,33 @@ static void handle_scancode(uint32_t code)
             return;
         }
     }
-    if (code == BSP_INPUT_SCANCODE_F && fn_held) {
+    if (code == BSP_INPUT_SCANCODE_F) {
+        // Fn with F shows the frame rate. An F that went down as a key also
+        // goes up as a key, whatever Fn does in the meantime.
+        static bool f_is_key;
         if (!release) {
-            sdl12_video_toggle_fps();
+            f_is_key = !fn_held;
+            if (fn_held) {
+                sdl12_video_toggle_fps();
+            }
         }
-        return;
+        if (!f_is_key) {
+            return;
+        }
     }
     push_key(to_sym(code), !release);
-}
-
-static void badge_space(int bit, bool down)
-{
-    badge_spaces = (uint8_t)(down ? (badge_spaces | bit) : (badge_spaces & ~bit));
 }
 
 static void handle_navigation(const bsp_input_event_args_navigation_t* nav)
 {
     switch (nav->key) {
         case BSP_INPUT_NAVIGATION_KEY_SPACE_L:
-            badge_space(1, nav->state);
             push_key(SDLK_LCTRL, nav->state);
             break;
         case BSP_INPUT_NAVIGATION_KEY_SPACE_M:
-            badge_space(2, nav->state);
             push_key(SDLK_SPACE, nav->state);
             break;
         case BSP_INPUT_NAVIGATION_KEY_SPACE_R:
-            badge_space(4, nav->state);
             push_key(SDLK_LALT, nav->state);
             break;
         case BSP_INPUT_NAVIGATION_KEY_VOLUME_UP:

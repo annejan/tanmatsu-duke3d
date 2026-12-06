@@ -39,6 +39,15 @@ struct private_hwdata {
 
 static SDL_Surface* screen;
 static Uint16*      pictures[2];  // RGB565, alternating
+
+// A screen in internal RAM, for every mode up to 320x240. It is made at the
+// first mode set, when internal RAM is still free, and never freed: the game
+// fills internal RAM, so a screen that is freed for another mode does not
+// come back.
+#define INTERNAL_SCREEN_SIZE (320 * 240)
+static void* internal_screen;
+static bool  internal_screen_tried;
+static unsigned frame_number;  // counts the frames the game has shown
 static int          back;         // index of the picture to convert into
 static bool         display_ready;
 static bool         presented;    // the game has shown a frame in this mode
@@ -246,6 +255,7 @@ void SDL_UpdateRect(SDL_Surface* s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
     }
     present();
     presented = true;
+    frame_number++;
 
     const int64_t now = esp_timer_get_time();
     fps_count++;
@@ -277,6 +287,11 @@ void SDL_UpdateRect(SDL_Surface* s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 #endif
 }
 
+unsigned sdl12_video_frame_number(void)
+{
+    return frame_number;
+}
+
 int SDL_Flip(SDL_Surface* s)
 {
     SDL_UpdateRect(s, 0, 0, 0, 0);
@@ -290,29 +305,44 @@ int SDL_VideoModeOK(int width, int height, int bpp, Uint32 flags)
 }
 
 // The modes the game offers in its video menu, besides the ones the engine
-// always lists (320x200 and 640x480 of them fit the panel). 400x240 is half
-// the panel in both directions.
+// always lists (320x200, 640x350 and 640x480 of them fit the panel). The
+// engine draws every mode for a 4:3 monitor, so the modes with the panel's
+// own 5:3 shape (400x240, 800x480) are not here: they would show stretched.
 SDL_Rect** SDL_ListModes(SDL_PixelFormat* format, Uint32 flags)
 {
     (void)format;
     (void)flags;
     static SDL_Rect modes[] = {
-        {0, 0, 800, 480}, {0, 0, 640, 480}, {0, 0, 640, 400}, {0, 0, 400, 240}, {0, 0, 320, 240}, {0, 0, 320, 200},
+        {0, 0, 640, 480},
+        {0, 0, 640, 400},
+        {0, 0, 320, 240},
+        {0, 0, 320, 200},
     };
-    static SDL_Rect* list[] = {&modes[0], &modes[1], &modes[2], &modes[3], &modes[4], &modes[5], NULL};
+    static SDL_Rect* list[] = {&modes[0], &modes[1], &modes[2], &modes[3], NULL};
     return list;
 }
 
+// How tall a pixel of a mode is, as a part of its width. The engine draws
+// every mode for a 4:3 monitor (setview() in Engine/src/engine.c): 320x200
+// and 640x400 have pixels of 1.2, and round things are round when 320x200
+// shows as 640x475 on the panel.
+static float pixel_aspect_of(int width, int height)
+{
+    return (3.0f * (float)width) / (4.0f * (float)height);
+}
+
+// Without memory for a new mode the game keeps the mode it has: the engine
+// takes the size from the surface it gets (init_new_res_vars() in
+// Engine/src/display.c). It stops with an error only when there is no mode
+// at all.
 SDL_Surface* SDL_SetVideoMode(int width, int height, int bpp, Uint32 flags)
 {
+    ESP_LOGI(TAG, "Video mode %dx%d asked for", width, height);
     if (!SDL_VideoModeOK(width, height, bpp, flags)) {
         SDL_SetError("Mode %dx%d with %d bits is not supported", width, height, bpp);
         return NULL;
     }
 
-    if (display_ready) {
-        display_present_wait();
-    }
     if (screen == NULL) {
         screen                  = (SDL_Surface*)calloc(1, sizeof(SDL_Surface));
         SDL_PixelFormat* format = (SDL_PixelFormat*)calloc(1, sizeof(SDL_PixelFormat));
@@ -322,6 +352,7 @@ SDL_Surface* SDL_SetVideoMode(int width, int height, int bpp, Uint32 flags)
             (struct private_hwdata*)heap_caps_calloc(1, sizeof(struct private_hwdata), MALLOC_CAP_INTERNAL);
         if (screen == NULL || format == NULL || pal == NULL || colors == NULL || hw == NULL) {
             SDL_SetError("Out of memory");
+            screen = NULL;
             return NULL;
         }
         pal->ncolors          = 256;
@@ -334,34 +365,57 @@ SDL_Surface* SDL_SetVideoMode(int width, int height, int bpp, Uint32 flags)
         screen->hwdata        = hw;
         screen->refcount      = 1;
     }
+    const bool had_mode = screen->pixels != NULL;
 
-    // The engine draws in columns, all over the picture. Up to 400x240 that
-    // goes to internal RAM, which is several times faster than PSRAM for it.
-    heap_caps_free(screen->pixels);
-    screen->pixels = NULL;
-    const size_t size = (size_t)width * height;
-    if (size <= 400 * 240) {
-        screen->pixels = heap_caps_calloc(1, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    // The new screen and pictures, before the old ones go. The engine draws
+    // in columns, all over the picture: up to 320x240 that goes to internal
+    // RAM, which is several times faster than PSRAM for it.
+    if (!internal_screen_tried) {
+        internal_screen_tried = true;
+        internal_screen       = heap_caps_malloc(INTERNAL_SCREEN_SIZE, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     }
-    if (screen->pixels == NULL) {
-        screen->pixels = heap_caps_aligned_calloc(64, 1, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    const size_t size   = (size_t)width * height;
+    void*        pixels = (size <= INTERNAL_SCREEN_SIZE) ? internal_screen : NULL;
+    if (pixels == NULL) {
+        pixels = heap_caps_aligned_alloc(64, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     }
+    Uint16* new_pictures[2] = {display_alloc_buffer(width, height), display_alloc_buffer(width, height)};
+
+    esp_err_t res = (pixels != NULL && new_pictures[0] != NULL && new_pictures[1] != NULL) ? ESP_OK : ESP_ERR_NO_MEM;
+    if (res == ESP_OK) {
+        if (display_ready) {
+            display_present_wait();
+        }
+        display_set_pixel_aspect(pixel_aspect_of(width, height));
+        res = display_ready ? display_set_picture_size(width, height) : display_init(width, height);
+        if (res != ESP_OK && had_mode) {
+            display_set_pixel_aspect(pixel_aspect_of(screen->w, screen->h));
+            display_set_picture_size(screen->w, screen->h);
+        }
+    }
+    if (res != ESP_OK) {
+        if (pixels != internal_screen) {
+            heap_caps_free(pixels);
+        }
+        heap_caps_free(new_pictures[0]);
+        heap_caps_free(new_pictures[1]);
+        if (had_mode) {
+            ESP_LOGW(TAG, "No %dx%d mode (%s): the game stays in %dx%d", width, height, esp_err_to_name(res),
+                     screen->w, screen->h);
+            return screen;
+        }
+        SDL_SetError("No %dx%d mode: %s", width, height, esp_err_to_name(res));
+        return NULL;
+    }
+
+    if (screen->pixels != pixels && screen->pixels != internal_screen) {
+        heap_caps_free(screen->pixels);
+    }
+    memset(pixels, 0, size);
+    screen->pixels = pixels;
     for (int i = 0; i < 2; i++) {
         heap_caps_free(pictures[i]);
-        pictures[i] = display_alloc_buffer(width, height);
-    }
-    if (screen->pixels == NULL || pictures[0] == NULL || pictures[1] == NULL) {
-        SDL_SetError("Out of memory for a %dx%d mode", width, height);
-        return NULL;
-    }
-    // The DOS modes of 200 and 400 lines were made for a 4:3 monitor: their
-    // pixels are 1.2 times as tall as they are wide. 320x200 then shows as
-    // 640x475 on the panel, and round things are round.
-    display_set_pixel_aspect(width * 5 == height * 8 ? 1.2f : 1.0f);
-    esp_err_t res = display_ready ? display_set_picture_size(width, height) : display_init(width, height);
-    if (res != ESP_OK) {
-        SDL_SetError("Display set-up failed: %s", esp_err_to_name(res));
-        return NULL;
+        pictures[i] = new_pictures[i];
     }
     display_ready   = true;
     back            = 0;

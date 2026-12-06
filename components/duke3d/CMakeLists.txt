@@ -64,7 +64,7 @@ set(game_srcs
     ${C}/Game/src/cvars.c
     ${C}/Game/src/gamedef.c
     ${C}/Game/src/keyboard.c
-    ${C}/Game/src/menues.c
+    ${GEN}/menues.c
     ${C}/Game/src/player.c
     ${C}/Game/src/premap.c
     ${C}/Game/src/rts.c
@@ -127,6 +127,13 @@ duke_patched_copy(Game/src/game.c
     "SCREENSHOTPATH, tempbuf)" "SCREENSHOTPATH, text)"
     "(qe == 0 && KB_KeyPressed(sc_LeftAlt) && KB_KeyPressed(sc_F4))" "0")
 
+# The video set-up menu says in the log what it holds (debug build): which
+# line the cursor is on, which resolution is chosen, and whether Enter sets
+# it. The patch is in the line that the menu runs every frame.
+duke_patched_copy(Game/src/menues.c
+    "onbar = (probey == 3 || probey == 4)"
+    "onbar = duke_tanmatsu_video_menu(lastkeysetup, current_resolution, (probey == 3 || probey == 4))")
+
 # The cache says why it gives up, and then stops with an empty message.
 duke_patched_copy(Engine/src/cache.c
     "Error(EXIT_FAILURE, \"\")" "Error(EXIT_FAILURE, \"Cache: %s\", errormessage)")
@@ -161,7 +168,8 @@ duke_patched_copy(Game/src/config.c
     "int32 ScreenWidth = 640" "int32 ScreenWidth = 320"
     "int32 ScreenHeight = 480" "int32 ScreenHeight = 200"
     "while (clock()<i)" "while (0)"
-    "CONFIG_SetupMouse(scripthandle)" "CONFIG_SetupMouse(scripthandle), duke_tanmatsu_mouse_defaults()")
+    "CONFIG_SetupMouse(scripthandle)"
+    "CONFIG_SetupMouse(scripthandle), duke_tanmatsu_mouse_defaults(), duke_tanmatsu_mode_default()")
 
 # Error() prints why the game stops, for a console that the badge does not
 # have. The port shows the text on the panel (port/duke_tanmatsu.c).

@@ -22,6 +22,9 @@ void sdl12_video_idle(void);
 /// Show or hide the frame rate in the corner of the picture.
 void sdl12_video_toggle_fps(void);
 
+/// How many frames the game has shown.
+unsigned sdl12_video_frame_number(void);
+
 /// Stop taking the badge's input events, so that somebody else can read
 /// them (the error screen).
 void sdl12_events_stop(void);
@@ -36,6 +39,10 @@ void duke_tanmatsu_leave(void);
 
 /// Return to the launcher at once. Does not return.
 void duke_tanmatsu_quit(void);
+
+/// True when the game shows a menu: `menu` then gets its number (706 is the
+/// video set-up, Game/src/menues.c) and `row` the line the cursor is on.
+bool duke_tanmatsu_menu(int* menu, int* row);
 
 #ifdef __cplusplus
 }

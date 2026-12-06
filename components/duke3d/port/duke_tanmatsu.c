@@ -54,8 +54,9 @@ static void game_task(void* arg) {
     ESP_LOGI(TAG, "Starting Duke Nukem 3D, data in %s", DUKE_DATA_DIR);
     sdlog_flush();
     // The engine offers 800x600 and 1024x768 whatever the panel is
-    // (Engine/src/display.c). This is its ceiling.
-    setenv("BUILD_MAXSCREENRES", "800x480", 1);
+    // (Engine/src/display.c). This is its ceiling: the largest 4:3 mode
+    // that fits the panel (see SDL_ListModes() in sdl12_video.c).
+    setenv("BUILD_MAXSCREENRES", "640x480", 1);
     int result = main(1, argv);
     ESP_LOGI(TAG, "The game returned %d", result);
     duke_tanmatsu_quit();

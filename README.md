@@ -73,6 +73,13 @@ left to fire, right to jump, middle to open, and the wheel for the previous
 and the next weapon. You can change them in Options, Mouse Setup. A USB
 keyboard works too.
 
+The game starts in 320×200, the resolution it was made for. Options, Video
+Setup has more: 320×240, 640×350, 640×400 and 640×480. Choose one with the
+left and right arrow keys and press Enter. The high resolutions are sharp
+and slow: 640×480 gives about 12 frames per second in a level. The engine
+draws for a 4:3 monitor, so the picture is 640 pixels wide on the 800×480
+panel in every resolution.
+
 To stop playing, choose Quit Game in the main menu, or press the power
 button: the game saves its settings and the badge returns to the launcher.
 If the game hangs, press the power button a second time.
