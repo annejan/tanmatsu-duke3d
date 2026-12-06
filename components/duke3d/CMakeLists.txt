@@ -38,22 +38,23 @@ function(duke_patched_copy rel)
     configure_file(${GEN}/${name}.new ${GEN}/${name} COPYONLY)
 endfunction()
 
-# The Build engine. filesystem.c and tiles.c are patched copies, see below.
+# The Build engine. cache.c, filesystem.c and tiles.c are patched copies,
+# see below.
 # dummy_multi.c and network.c (with USER_DUMMY_NETWORK,
 # from unix_compat.h) are the single-player stand-ins for mmulti.c.
 set(engine_srcs
-    ${C}/Engine/src/cache.c
     ${C}/Engine/src/display.c
     ${C}/Engine/src/draw.c
     ${C}/Engine/src/dummy_multi.c
     ${C}/Engine/src/engine.c
     ${C}/Engine/src/fixedPoint_math.c
     ${C}/Engine/src/network.c
+    ${GEN}/cache.c
     ${GEN}/filesystem.c
     ${GEN}/tiles.c
 )
 
-# The game. game.c, config.c and global.c are patched copies, see below.
+# The game. game.c, config.c, global.c and sounds.c are patched copies, see below.
 set(game_srcs
     ${C}/Game/src/actors.c
     ${C}/Game/src/animlib.c
@@ -69,23 +70,23 @@ set(game_srcs
     ${C}/Game/src/rts.c
     ${C}/Game/src/scriplib.c
     ${C}/Game/src/sector.c
-    ${C}/Game/src/sounds.c
     ${GEN}/game.c
     ${GEN}/config.c
     ${GEN}/global.c
+    ${GEN}/sounds.c
 )
 
-# The Apogee Sound System's digital sound half ("MultiVoc"). mvreverb.c is a
-# patched copy, see below. Upstream's library also has usrhooks.c, which
+# The Apogee Sound System's digital sound half ("MultiVoc"). multivoc.c and
+# mvreverb.c are patched copies, see below. Upstream's library also has usrhooks.c, which
 # its linker leaves out: the game has those functions itself (sounds.c).
 set(audio_srcs
     ${C}/Game/src/audiolib/fx_man.c
     ${C}/Game/src/audiolib/ll_man.c
-    ${C}/Game/src/audiolib/multivoc.c
     ${C}/Game/src/audiolib/mv_mix.c
     ${C}/Game/src/audiolib/nodpmi.c
     ${C}/Game/src/audiolib/pitch.c
     ${C}/Game/src/audiolib/user.c
+    ${GEN}/multivoc.c
     ${GEN}/mvreverb.c
 )
 
@@ -113,9 +114,22 @@ set(port_srcs
 # A text to find or to put in its place cannot have a semicolon in it: CMake
 # would take it for two.
 
-# findGRPToUse() reads dirent's d_namlen, which only the BSDs have.
+# game.c:
+#  - findGRPToUse() reads dirent's d_namlen, which only the BSDs have;
+#  - gameexit() prints why the game stops, for a console that the badge does
+#    not have. The port shows the text on the panel (port/duke_tanmatsu.c);
+#  - the screenshot key makes the file name in one buffer and opens the
+#    file with another;
+#  - Alt with F4 leaves the game at once. The right space bar is Alt.
 duke_patched_copy(Game/src/game.c
-    "dukeGRP_Match(dirEntry->d_name,dirEntry->d_namlen)" "dukeGRP_Match(dirEntry->d_name,strlen(dirEntry->d_name))")
+    "dukeGRP_Match(dirEntry->d_name,dirEntry->d_namlen)" "dukeGRP_Match(dirEntry->d_name,strlen(dirEntry->d_name))"
+    "printf(\"\\n%s\\n\",t)" "duke_tanmatsu_exit_reason(t)"
+    "SCREENSHOTPATH, tempbuf)" "SCREENSHOTPATH, text)"
+    "(qe == 0 && KB_KeyPressed(sc_LeftAlt) && KB_KeyPressed(sc_F4))" "0")
+
+# The cache says why it gives up, and then stops with an empty message.
+duke_patched_copy(Engine/src/cache.c
+    "Error(EXIT_FAILURE, \"\")" "Error(EXIT_FAILURE, \"Cache: %s\", errormessage)")
 
 # The GRP file (port/duke_engine_tanmatsu.c):
 #  - the game tells its versions apart by the checksum of the whole file,
@@ -123,18 +137,31 @@ duke_patched_copy(Game/src/game.c
 #    of an original GRP file is not read;
 #  - the file of the 20th Anniversary World Tour counts as the Atomic
 #    Edition's;
-#  - reads go through an aligned window on the file.
+#  - reads go through an aligned window on the file. The window seeks by
+#    itself: upstream's seek before each read would get one sector from the
+#    card for nothing;
+#  - a file that is read for its checksum is read into an aligned buffer,
+#    and a read error ends the loop;
+#  - where upstream prints a message, waits for a key and calls exit(), the
+#    game stops with a message on the panel.
 duke_patched_copy(Engine/src/filesystem.c
-    "while((j=read(archive->fileDescriptor, crcBuffer, sizeof(crcBuffer))))" "while(!duke_tanmatsu_known_grp(archive->fileDescriptor, &archive->crc32) && (j=read(archive->fileDescriptor, crcBuffer, sizeof(crcBuffer))))"
+    "while((j=read(archive->fileDescriptor, crcBuffer, sizeof(crcBuffer))))" "while(!duke_tanmatsu_known_grp(archive->fileDescriptor, &archive->crc32) && (j=read(archive->fileDescriptor, crcBuffer, sizeof(crcBuffer))) > 0)"
+    "crcBuffer[ 1 << 20]" "crcBuffer[ 1 << 20] __attribute__((aligned(128)))"
+    "lseek(archive->fileDescriptor,\n" "(void)(archive->fileDescriptor,\n"
+    "exit(0)" "Error(EXIT_FAILURE, \"A game data file could not be read.\\n\")"
     "groupefil_crc32[grpSet.num] = archive->crc32" "groupefil_crc32[grpSet.num] = archive->crc32 = duke_tanmatsu_grp_crc(archive->crc32)"
     "leng = read(archive->fileDescriptor,buffer,leng)" "leng = duke_tanmatsu_grp_read(archive->fileDescriptor, archive->fileOffsets[openFile->fd] + openFile->cursor, buffer, leng)")
 
 # The game starts in 640x480 when it has no settings yet. 320x200 is the
-# mode it was made for, and the fastest.
+# mode it was made for, and the fastest. It also starts with mouse buttons
+# that do nothing: port/duke_engine_tanmatsu.c gives them the usual tasks.
+# And it waits 0.75 s at every start, to let the user read a message.
 duke_patched_copy(Game/src/config.c
     "MixRate = 44100" "MixRate = 22050"
     "int32 ScreenWidth = 640" "int32 ScreenWidth = 320"
-    "int32 ScreenHeight = 480" "int32 ScreenHeight = 200")
+    "int32 ScreenHeight = 480" "int32 ScreenHeight = 200"
+    "while (clock()<i)" "while (0)"
+    "CONFIG_SetupMouse(scripthandle)" "CONFIG_SetupMouse(scripthandle), duke_tanmatsu_mouse_defaults()")
 
 # Error() prints why the game stops, for a console that the badge does not
 # have. The port shows the text on the panel (port/duke_tanmatsu.c).
@@ -145,11 +172,29 @@ duke_patched_copy(Game/src/global.c
 # pictures in the GRP file together: 20 MB for the Atomic Edition, of the
 # badge's 32 MB. The DOS game ran in 8 MB.
 duke_patched_copy(Engine/src/tiles.c
-    "cachesize = max(artsize,1048576)" "cachesize = min(max(artsize,1048576), DUKE_CACHE_SIZE)")
+    "cachesize = max(artsize,1048576)" "cachesize = min(max(artsize,1048576), DUKE_CACHE_SIZE)"
+    "exit(0)" "Error(EXIT_FAILURE, \"A picture file could not be read.\\n\")")
 
 # (config.c, above) Upstream mixes at 44100 Hz whatever the settings say.
 # Duke's sounds are 8 to 22 kHz: mix at 22050 Hz, which halves the work, and
 # let port/sdl12_audio.c bring it to the codec's 44100 Hz.
+
+# The mixer steps to the right channel by 8 bytes: the size of a double,
+# written as a number. A double is a float here
+# (port/duke_audio_prefix.h): without this, the right channel of a sound is
+# mixed into the left.
+duke_patched_copy(Game/src/audiolib/multivoc.c
+    "MV_MixDestination += 8" "MV_MixDestination += sizeof(double)")
+
+# The sound library tells the game that a sound is done from the sound task
+# (TestCallBack() in sounds.c), and the game counts its playing sounds from
+# the game task, both without a lock. Count under the audio lock, which the
+# callback also has (port/dsl_tanmatsu.c).
+duke_patched_copy(Game/src/sounds.c
+    "SoundOwner[num][Sound[num].num].i = i" "SDL_LockAudio(), SoundOwner[num][Sound[num].num].i = i"
+    "Sound[num].num++" "Sound[num].num++, SDL_UnlockAudio()"
+    "else Sound[num].lock++" "else (SDL_LockAudio(), Sound[num].lock++, SDL_UnlockAudio())"
+    "Sound[num].lock--" "(SDL_LockAudio(), Sound[num].lock--, SDL_UnlockAudio())")
 
 # MV_FPReverb() returns with reverbMutex locked when there is no delay
 # buffer.
@@ -211,14 +256,19 @@ set_property(SOURCE ${audio_srcs} APPEND PROPERTY COMPILE_OPTIONS
     -include ${CMAKE_CURRENT_LIST_DIR}/port/duke_audio_prefix.h -fsingle-precision-constant)
 # The patched copy finds its headers where the original is. Only for
 # #include "...": that folder has an assert.h of its own.
-set_property(SOURCE ${GEN}/mvreverb.c APPEND PROPERTY COMPILE_OPTIONS
+set_property(SOURCE ${GEN}/multivoc.c ${GEN}/mvreverb.c APPEND PROPERTY COMPILE_OPTIONS
     -iquote ${C}/Game/src/audiolib)
+
+# VBE_setPalette() converts the palette with double constants, for every
+# frame while the screen has a tint.
+set_property(SOURCE ${C}/Engine/src/display.c APPEND PROPERTY COMPILE_OPTIONS -fsingle-precision-constant)
 
 target_compile_options(${COMPONENT_LIB} PRIVATE -O2)
 
 # exit() goes back to the launcher, and relative paths are taken from the
-# game folder on the SD card (port/duke_tanmatsu.c).
-foreach(sym exit fopen open opendir stat access unlink remove rename mkdir)
+# game folder on the SD card (port/duke_tanmatsu.c). The game's sound
+# callback runs under the audio lock (port/dsl_tanmatsu.c).
+foreach(sym exit fopen open opendir stat access unlink remove rename mkdir FX_SetCallBack)
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=${sym}")
 endforeach()
 # Keep a crash report for the next run (port/crashlog.c)

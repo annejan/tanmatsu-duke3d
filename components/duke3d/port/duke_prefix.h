@@ -28,9 +28,15 @@ int duke_tanmatsu_getchar(void);
 #undef getchar
 #define getchar() duke_tanmatsu_getchar()
 
+// Gives the mouse buttons something to do when the settings do not
+// (port/duke_engine_tanmatsu.c).
+void duke_tanmatsu_mouse_defaults(void);
+
 // Error() gives its text to the port, for the panel (port/duke_tanmatsu.c).
 #include <stdarg.h>
 void duke_tanmatsu_error(const char* format, va_list args);
+// gameexit() does the same with its text.
+void duke_tanmatsu_exit_reason(const char* text);
 
 // Only declared for Linux and macOS upstream (filesystem.h).
 int filelength(int fd);

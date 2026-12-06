@@ -8,7 +8,7 @@ Build engine's software renderer.
 
 > **Status: work in progress.** The game plays on the Tanmatsu, with sound,
 > music and a USB mouse, at about 45 frames per second. It is little tested:
-> only the start of the first level, with the Atomic Edition.
+> only the first levels, with the Atomic Edition.
 
 The app also builds for the Konsool, which is the same hardware.
 
@@ -17,7 +17,8 @@ The app also builds for the Konsool, which is the same hardware.
 This repository and the app do not include game data. Copy `DUKE3D.GRP` to
 `/duke3d` on the SD card.
 
-These versions work:
+The Atomic Edition is tested. The app also knows the other versions, but
+they are not tested yet:
 
 - The Atomic Edition (version 1.5). Steam's "Megaton Edition" keeps the file
   in `steamapps/common/Duke Nukem 3D/gameroot/classic`. It does not have to
@@ -50,6 +51,11 @@ The keys are Duke Nukem 3D's own. The defaults are:
 | Apostrophe, semicolon | Next, previous weapon |
 | Fn + up, down arrow | Look up, down (Page Up, Page Down) |
 | Fn + left, right arrow | Aim up, down (Home, End) |
+| Fn + Tab, Fn + Backspace | Look left, right (Insert, Delete) |
+| Fn + Enter | Centre the view (keypad 5) |
+| Fn + C | Auto run on or off (Caps Lock) |
+| Fn + H | Holster the weapon (Scroll Lock) |
+| Fn + P | Pause |
 | Enter | Use the inventory item |
 | [ and ] | Previous, next inventory item |
 | Tab | Map |
@@ -62,12 +68,14 @@ The keys are Duke Nukem 3D's own. The defaults are:
 
 You can change them in Options, Keyboard Setup.
 
-A USB mouse in the USB-A port turns and fires, as in the DOS game. A USB
-keyboard also works.
+A USB mouse in the USB-A port also works. It turns, and its buttons are:
+left to fire, right to jump, middle to open, and the wheel for the previous
+and the next weapon. You can change them in Options, Mouse Setup. A USB
+keyboard works too.
 
-To stop playing, choose Quit Game in the main menu: the badge then returns
-to the launcher. The power button also returns to the launcher, but then the
-game does not save its settings.
+To stop playing, choose Quit Game in the main menu, or press the power
+button: the game saves its settings and the badge returns to the launcher.
+If the game hangs, press the power button a second time.
 
 ## Building
 

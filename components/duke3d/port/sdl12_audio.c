@@ -118,6 +118,24 @@ static void fill(int16_t* out, int frames)
     music_tanmatsu_mix(out, frames);
 }
 
+bool sdl12_audio_start(void)
+{
+    if (lock == NULL) {
+        lock = xSemaphoreCreateRecursiveMutex();
+        if (lock == NULL) {
+            return false;
+        }
+    }
+    if (!task_started) {
+        // fill() gives silence for the game's part until SDL_OpenAudio().
+        if (audio_start(fill) != ESP_OK) {
+            return false;
+        }
+        task_started = true;
+    }
+    return true;
+}
+
 int SDL_OpenAudio(SDL_AudioSpec* desired, SDL_AudioSpec* obtained)
 {
     if (opened) {
@@ -132,8 +150,9 @@ int SDL_OpenAudio(SDL_AudioSpec* desired, SDL_AudioSpec* obtained)
         SDL_SetError("Unsupported audio rate or channels");
         return -1;
     }
-    if (lock == NULL) {
-        lock = xSemaphoreCreateRecursiveMutex();
+    if (!sdl12_audio_start()) {
+        SDL_SetError("Could not start the codec");
+        return -1;
     }
 
     spec = *desired;
@@ -161,14 +180,6 @@ int SDL_OpenAudio(SDL_AudioSpec* desired, SDL_AudioSpec* obtained)
     }
     opened = true;
 
-    if (!task_started) {
-        if (audio_start(fill) != ESP_OK) {
-            opened = false;
-            SDL_SetError("Could not start the codec");
-            return -1;
-        }
-        task_started = true;
-    }
     ESP_LOGI(TAG, "Opened %d Hz, format 0x%x, %d channels, %d frames per block", spec.freq, spec.format,
              spec.channels, block_frames);
     return 0;

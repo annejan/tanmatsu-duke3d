@@ -125,3 +125,22 @@ void RestoreInterrupts(unsigned long flags) {
     (void)flags;
     SDL_UnlockAudio();
 }
+
+// The game's "this sound is done" callback (TestCallBack() in sounds.c)
+// changes the game's count of playing sounds. The sound library calls it
+// from the sound task, and from the game task when the game stops a sound.
+// Both now do so under the audio lock, which the game's own counting takes
+// too (see the patch of sounds.c). Linked with -Wl,--wrap=FX_SetCallBack.
+static void (*game_callback)(int32_t);
+
+static void locked_callback(int32_t value) {
+    SDL_LockAudio();
+    game_callback(value);
+    SDL_UnlockAudio();
+}
+
+int __real_FX_SetCallBack(void (*function)(int32_t));
+int __wrap_FX_SetCallBack(void (*function)(int32_t)) {
+    game_callback = function;
+    return __real_FX_SetCallBack(function != NULL ? locked_callback : NULL);
+}

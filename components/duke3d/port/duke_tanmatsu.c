@@ -7,6 +7,7 @@
 #include "duke_tanmatsu.h"
 
 #include "crashlog.h"
+#include "music_tanmatsu.h"
 #include "sdl12_tanmatsu.h"
 #include "sdlog.h"
 #include "usb_mouse.h"
@@ -18,6 +19,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
+
+#include <SDL.h>
 
 #include <ctype.h>
 #include <dirent.h>
@@ -134,22 +137,53 @@ void duke_tanmatsu_quit(void) {
 // There is no console to read that on: keep the text for the panel.
 static char error_text[400];
 
-void duke_tanmatsu_error(const char* format, va_list args) {
-    vsnprintf(error_text, sizeof(error_text), format, args);
-    printf("%s", error_text);
-    // Without the line ends and spaces at the end
-    size_t n = strlen(error_text);
-    while (n > 0 && isspace((unsigned char)error_text[n - 1])) {
-        error_text[--n] = '\0';
+// Keeps `text` without the white space around it. An empty text changes
+// nothing: gameexit() gives its reason first and then calls Error() with an
+// empty one.
+static void keep_error_text(const char* text) {
+    while (isspace((unsigned char)*text)) {
+        text++;
     }
-    if (n > 0) {
-        ESP_LOGE(TAG, "The game stops: %s", error_text);
+    size_t n = strlen(text);
+    while (n > 0 && isspace((unsigned char)text[n - 1])) {
+        n--;
+    }
+    if (n == 0) {
+        return;
+    }
+    if (n >= sizeof(error_text)) {
+        n = sizeof(error_text) - 1;
+    }
+    memcpy(error_text, text, n);
+    error_text[n] = '\0';
+    ESP_LOGE(TAG, "The game stops: %s", error_text);
+}
+
+void duke_tanmatsu_error(const char* format, va_list args) {
+    char text[sizeof(error_text)];
+    vsnprintf(text, sizeof(text), format, args);
+    printf("%s", text);
+    keep_error_text(text);
+}
+
+// gameexit() (game.c) prints its reason itself. "Quick Exit." is what the
+// player asked for: no reason to show.
+void duke_tanmatsu_exit_reason(const char* text) {
+    printf("\n%s\n", text);
+    if (strstr(text, "Quick Exit.") == NULL) {
+        keep_error_text(text);
     }
 }
 
 __attribute__((noreturn)) void __wrap_exit(int status) {
     ESP_LOGI(TAG, "exit(%d)", status);
+    if (error_text[0] == '\0' && status != 0) {
+        keep_error_text("The game stopped. See stdout.txt and log.txt of the debug build.");
+    }
     if (error_text[0] != '\0' && show_error != NULL) {
+        // No sound under the message. The sound task goes on, with silence.
+        SDL_CloseAudio();
+        music_tanmatsu_stop();
         fflush(stdout);
         fflush(stderr);
         sdlog_flush();

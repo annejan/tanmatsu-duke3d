@@ -26,7 +26,15 @@ void sdl12_video_toggle_fps(void);
 /// them (the error screen).
 void sdl12_events_stop(void);
 
-/// Called when the power button is pressed: leave the game.
+/// Start the sound task, if it does not run yet. The music needs it also
+/// when the game has its sound effects off. False when it could not start.
+bool sdl12_audio_start(void);
+
+/// Called when the power button is pressed: let the game save its settings
+/// and stop (port/duke_engine_tanmatsu.c).
+void duke_tanmatsu_leave(void);
+
+/// Return to the launcher at once. Does not return.
 void duke_tanmatsu_quit(void);
 
 #ifdef __cplusplus

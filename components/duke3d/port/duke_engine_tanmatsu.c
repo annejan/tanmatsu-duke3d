@@ -20,10 +20,12 @@
 #define cdecl
 #endif
 #include "audiolib/music.h"
+#include "duke3d.h"
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "music_tanmatsu.h"
+#include "sdl12_tanmatsu.h"
 
 static const char TAG[] = "duke3d";
 
@@ -38,6 +40,44 @@ int filelength(int fd) {
         return 0;
     }
     return (int)stats.st_size;
+}
+
+// The power button
+
+// Leaves the game as Quit Game in the menu does, so that the game writes
+// its settings to duke3d.cfg. Called from SDL_PumpEvents(), on the game
+// task. A second call, from inside the first one, returns to the launcher
+// at once.
+void duke_tanmatsu_leave(void) {
+    extern uint8_t qe;  // game.c: set, gameexit() shows no closing screens
+    static bool    leaving;
+    if (leaving) {
+        duke_tanmatsu_quit();
+    }
+    leaving = true;
+    qe      = 1;
+    gameexit(" ");  // a blank: no message
+}
+
+// Mouse buttons
+
+// Without a duke3d.cfg the game gives the mouse buttons nothing to do, and
+// it then writes that to the new duke3d.cfg. The DOS game came with a
+// duke3d.cfg that had them. Called after the game has read the settings:
+// when no button does anything, they get these. Button 0 is the left one, 1
+// the right one, 2 the middle one, 3 and 4 the wheel up and down
+// (sdl_mouse_button_filter() in Engine/src/display.c).
+void duke_tanmatsu_mouse_defaults(void) {
+    for (int i = 0; i < MAXMOUSEBUTTONS; i++) {
+        if (MouseMapping[i] != -1) {
+            return;
+        }
+    }
+    CONTROL_MapButton(gamefunc_Fire, 0, false);
+    CONTROL_MapButton(gamefunc_Jump, 1, false);
+    CONTROL_MapButton(gamefunc_Open, 2, false);
+    CONTROL_MapButton(gamefunc_Previous_Weapon, 3, false);
+    CONTROL_MapButton(gamefunc_Next_Weapon, 4, false);
 }
 
 // The GRP file
@@ -160,6 +200,8 @@ char* MUSIC_ErrorString(int ErrorNumber) {
 int MUSIC_Init(int SoundCard, int Address) {
     (void)SoundCard;
     (void)Address;
+    // The sound task mixes the music, also when the game's sound is off.
+    sdl12_audio_start();
     return MUSIC_Ok;
 }
 

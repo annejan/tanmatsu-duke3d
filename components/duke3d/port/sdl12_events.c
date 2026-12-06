@@ -15,8 +15,11 @@
 // The badge has six function keys and the game uses twelve: with Fn held,
 // F1 to F6 are F7 to F12. The badge has no Page Up, Page Down, Home and End
 // either, which look and aim up and down: with Fn held, they are the up,
-// down, left and right arrow keys. Fn with F shows the frame rate. The
-// volume keys change the speaker volume; the power button leaves the game.
+// down, left and right arrow keys. Other keys the game uses and the badge
+// does not have, with Fn held: Backspace is Delete, Tab is Insert, Enter is
+// keypad 5 (centre view), P is Pause, C is Caps Lock (auto run) and H is
+// Scroll Lock (holster weapon). Fn with F shows the frame rate. The volume
+// keys change the speaker volume; the power button leaves the game.
 //
 // A USB mouse in the USB-A port (port/usb_mouse.c) gives SDL mouse events.
 // The engine only wants the distance moved, and the buttons.
@@ -427,6 +430,12 @@ static struct {
     {BSP_INPUT_SCANCODE_ESCAPED_GREY_DOWN, SDLK_DOWN, SDLK_PAGEDOWN, SDLK_UNKNOWN},
     {BSP_INPUT_SCANCODE_ESCAPED_GREY_LEFT, SDLK_LEFT, SDLK_HOME, SDLK_UNKNOWN},
     {BSP_INPUT_SCANCODE_ESCAPED_GREY_RIGHT, SDLK_RIGHT, SDLK_END, SDLK_UNKNOWN},
+    {BSP_INPUT_SCANCODE_BACKSPACE, SDLK_BACKSPACE, SDLK_DELETE, SDLK_UNKNOWN},
+    {BSP_INPUT_SCANCODE_TAB, SDLK_TAB, SDLK_INSERT, SDLK_UNKNOWN},
+    {BSP_INPUT_SCANCODE_ENTER, SDLK_RETURN, SDLK_KP5, SDLK_UNKNOWN},
+    {BSP_INPUT_SCANCODE_P, SDLK_p, SDLK_PAUSE, SDLK_UNKNOWN},
+    {BSP_INPUT_SCANCODE_C, SDLK_c, SDLK_CAPSLOCK, SDLK_UNKNOWN},
+    {BSP_INPUT_SCANCODE_H, SDLK_h, SDLK_SCROLLOCK, SDLK_UNKNOWN},
 };
 
 static void handle_scancode(uint32_t code)
@@ -519,8 +528,19 @@ static void drain_task(void* arg)
         bool wanted = false;
         switch (event.type) {
             case INPUT_EVENT_TYPE_SCANCODE:
+                wanted = true;
+                break;
             case INPUT_EVENT_TYPE_ACTION:
                 wanted = true;
+                // The game leaves at the first press of the power button,
+                // when it next looks for input. A second press is for a
+                // game that does not: leave without it.
+                if (event.args_action.type == BSP_INPUT_ACTION_TYPE_POWER_BUTTON && event.args_action.state) {
+                    static int presses;
+                    if (++presses > 1) {
+                        duke_tanmatsu_quit();
+                    }
+                }
                 break;
             case INPUT_EVENT_TYPE_NAVIGATION:
                 switch (event.args_navigation.key) {
@@ -586,7 +606,7 @@ void SDL_PumpEvents(void)
                 break;
             case INPUT_EVENT_TYPE_ACTION:
                 if (event.args_action.type == BSP_INPUT_ACTION_TYPE_POWER_BUTTON && event.args_action.state) {
-                    duke_tanmatsu_quit();
+                    duke_tanmatsu_leave();
                 }
                 break;
             default:
