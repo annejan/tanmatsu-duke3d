@@ -185,9 +185,17 @@ duke_patched_copy(Game/src/global.c
 # The engine makes its cache, for pictures and sounds, as large as all the
 # pictures in the GRP file together: 20 MB for the Atomic Edition, of the
 # badge's 32 MB. The DOS game ran in 8 MB.
+#
+# setviewtotile() lets the engine draw into a picture: the picture of a
+# saved game, and the view of the low detail mode and of a dying player.
+# Each row of the view is a column of the picture, so a row is as long as
+# the picture is high. Upstream steps by the width (BUILD steps by the
+# height): the rows overlap, and the end of the picture stays as it was. In
+# the picture of a saved game that is 38%, and on the badge that is noise.
 duke_patched_copy(Engine/src/tiles.c
     "cachesize = max(artsize,1048576)" "cachesize = min(max(artsize,1048576), DUKE_CACHE_SIZE)"
-    "exit(0)" "Error(EXIT_FAILURE, \"A picture file could not be read.\\n\")")
+    "exit(0)" "Error(EXIT_FAILURE, \"A picture file could not be read.\\n\")"
+    "j += tileWidth" "j += tileHeight")
 
 # (config.c, above) Upstream mixes at 44100 Hz whatever the settings say.
 # Duke's sounds are 8 to 22 kHz: mix at 22050 Hz, which halves the work, and
