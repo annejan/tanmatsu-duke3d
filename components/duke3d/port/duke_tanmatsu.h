@@ -14,11 +14,19 @@ extern "C" {
 #define DUKE_FOLDER   "/duke3d"
 #define DUKE_DATA_DIR DUKE_SD_MOUNT DUKE_FOLDER
 
+/// An add-on that the game loads on top of DUKE3D.GRP.
+typedef struct {
+    const char* grp;     ///< its GRP file in DUKE_DATA_DIR
+    const char* con;     ///< its CON file, when it is not GAME.CON; or NULL
+    const char* folder;  ///< a folder in DUKE_DATA_DIR for its saved games
+} duke_addon_t;
+
 /// Start the game on its own task. Returns at once.
 ///
-/// When the game stops with an error message, it calls `show_error` with the
-/// text. `show_error` shows it, waits for the user and does not return.
-void duke_tanmatsu_start(void (*show_error)(const char* message));
+/// `addon` is NULL for the game itself. When the game stops with an error
+/// message, it calls `show_error` with the text. `show_error` shows it, waits
+/// for the user and does not return.
+void duke_tanmatsu_start(const duke_addon_t* addon, void (*show_error)(const char* message));
 
 /// Leave the game and return to the launcher. Does not return.
 void duke_tanmatsu_quit(void);

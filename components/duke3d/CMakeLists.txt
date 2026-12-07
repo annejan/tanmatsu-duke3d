@@ -120,12 +120,18 @@ set(port_srcs
 #    not have. The port shows the text on the panel (port/duke_tanmatsu.c);
 #  - the screenshot key makes the file name in one buffer and opens the
 #    file with another;
-#  - Alt with F4 leaves the game at once. The right space bar is Alt.
+#  - Alt with F4 leaves the game at once. The right space bar is Alt;
+#  - /g (an add-on's GRP file) copies the name into 16 bytes;
+#  - /x (an add-on's CON file) only takes a file next to the GRP files.
+#    Nuclear Winter has its CON file in its GRP file.
 duke_patched_copy(Game/src/game.c
     "dukeGRP_Match(dirEntry->d_name,dirEntry->d_namlen)" "dukeGRP_Match(dirEntry->d_name,strlen(dirEntry->d_name))"
     "printf(\"\\n%s\\n\",t)" "duke_tanmatsu_exit_reason(t)"
     "SCREENSHOTPATH, tempbuf)" "SCREENSHOTPATH, text)"
-    "(qe == 0 && KB_KeyPressed(sc_LeftAlt) && KB_KeyPressed(sc_F4))" "0")
+    "(qe == 0 && KB_KeyPressed(sc_LeftAlt) && KB_KeyPressed(sc_F4))" "0"
+    "char  fullpathgrpfile[16]" "char  fullpathgrpfile[512]"
+    "memset(fullpathgrpfile, 0, 16)" "memset(fullpathgrpfile, 0, sizeof(fullpathgrpfile))"
+    "if(SafeFileExists(confilename) == 0)" "if(0)")
 
 # The video set-up menu says in the log what it holds (debug build): which
 # line the cursor is on, which resolution is chosen, and whether Enter sets

@@ -8,7 +8,7 @@ Build engine's software renderer.
 
 > **Status: work in progress.** The game plays on the Tanmatsu, with sound,
 > music and a USB mouse, at about 45 frames per second. It is little tested:
-> only the first levels, with the Atomic Edition.
+> only the first levels, with the Atomic Edition and its three add-ons.
 
 The app also builds for the Konsool, which is the same hardware.
 
@@ -29,10 +29,26 @@ they are not tested yet:
 - The full version 1.3D and the Plutonium Pak (version 1.4).
 - The shareware version 1.3D, which has the first episode.
 
+The add-ons of the Atomic Edition work too: copy their GRP files next to
+`DUKE3D.GRP`. Then the app asks which game to start: choose with the up and
+down arrow keys and press Enter.
+
+| File | Add-on |
+|---|---|
+| `DUKEDC.GRP` | Duke It Out in D.C. |
+| `NWINTER.GRP` | Nuclear Winter |
+| `VACATION.GRP` | Caribbean: Life's a Beach |
+
+Steam's Megaton Edition keeps them in `gameroot/addons`. The app knows the
+original files by their size, so a file can have another name. The add-ons
+need the `DUKE3D.GRP` of the Atomic Edition.
+
 The music plays on an emulated OPL3 FM chip, as on a Sound Blaster, with the
 instruments of the DOS game.
 
 The game keeps its settings (`duke3d.cfg`) and saved games in `/duke3d`.
+Each add-on keeps its saved games in a folder of its own: `/duke3d/dukedc`,
+`/duke3d/nwinter` and `/duke3d/vacation`.
 
 ## Controls
 
@@ -117,9 +133,10 @@ report to the log of the next run. Add `RELEASE=1` to `make build` and
   [sdl12-compat](https://github.com/libsdl-org/sdl12-compat), and
   `port/sdl12_*.c` implements the part of SDL 1.2 that the engine uses:
   - `sdl12_video.c` converts the game's 8-bit picture to RGB565 through
-    the palette. `display.c` (from tanmatsu-redalert) then uses the P4's
-    Pixel Processing Accelerator (PPA) on the second core to scale and
-    rotate the picture onto the 800×480 panel.
+    the palette. `display.c` (from tanmatsu-lara, with the fractional
+    scale of tanmatsu-redalert) then uses the P4's Pixel Processing
+    Accelerator (PPA) on the second core to scale and rotate the picture
+    onto the 800×480 panel.
   - `sdl12_events.c` converts the BSP's PC scancodes into SDL 1.2 key
     events, and the USB mouse (`usb_mouse.c`, `components/badge_hid`) into
     SDL 1.2 mouse events.
@@ -143,6 +160,9 @@ report to the log of the next run. Add `RELEASE=1` to `make build` and
   which takes long to read from an SD card. `port/duke_engine_tanmatsu.c`
   knows the original files by their size. It also reads from the GRP file
   through a buffer that suits the SD card driver.
+- `main/main.c` brings the badge up, looks which GRP files are on the card,
+  and shows the list when there are add-ons. The game loads an add-on on
+  top of `DUKE3D.GRP` (its `/g` and `/x` options).
 - ESP-IDF has no working directory. `port/duke_tanmatsu.c` puts
   `/sd/duke3d` in front of the game's relative paths. It also starts the
   game on a task with a 256 KB stack in PSRAM. When the game exits, the

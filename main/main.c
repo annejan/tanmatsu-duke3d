@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Duke Nukem 3D for Tanmatsu: brings up the badge, finds the game data on
-// the SD card and hands over to the game (components/duke3d).
+// the SD card, lets the player choose when there are add-ons, and hands over
+// to the game (components/duke3d).
 
 #include <dirent.h>
 #include <stdio.h>
@@ -26,37 +27,109 @@
 
 static char const TAG[] = "main";
 
-// Draws a screen with a title, a message and a footer. Only used before the
-// engine owns the display. The engine does not clear the panel, so the
-// screen stays up until the game draws its first picture.
-static void show_screen(const char* message, const char* footer) {
-    size_t                     h_res = 0, v_res = 0;
+// The game and its add-ons, in the order of the list on the panel.
+enum {
+    GAME_DUKE3D,
+    GAME_DC,
+    GAME_NWINTER,
+    GAME_VACATION,
+    GAME_COUNT,
+};
+
+// The add-ons were made for the Atomic Edition: the game loads one on top
+// of DUKE3D.GRP. They are known by their size, so a file can have any name,
+// or else by their name. The names are those of the original files and of
+// the Steam version ("Megaton Edition", in gameroot/addons).
+typedef struct {
+    const char*  title;
+    long         size;
+    const char*  name;
+    duke_addon_t addon;
+} game_t;
+
+static const game_t games[GAME_COUNT] = {
+    [GAME_DUKE3D]   = {"Duke Nukem 3D", 0, NULL, {NULL, NULL, NULL}},
+    [GAME_DC]       = {"Duke It Out in D.C.", 8410183, "dukedc.grp", {NULL, NULL, "dukedc"}},
+    [GAME_NWINTER]  = {"Nuclear Winter", 16169365, "nwinter.grp", {NULL, "NWINTER.CON", "nwinter"}},
+    [GAME_VACATION] = {"Caribbean: Life's a Beach", 22213819, "vacation.grp", {NULL, NULL, "vacation"}},
+};
+
+// The Atomic Edition: version 1.5, and 1.4 (the Plutonium Pak).
+#define SIZE_ATOMIC_15 44356548L
+#define SIZE_ATOMIC_14 44348015L
+
+// The file of each game as it is called on the card, or "" when it is not
+// there.
+static char grp_names[GAME_COUNT][64];
+static long base_size;  // of the game's DUKE3D.GRP
+
+// Why a GRP file on the card is not in the list, or "" when all of them are.
+static char list_note[80];
+
+// Makes a picture as large as the panel, turned the way the panel is, with
+// the title on it. Only used before the engine owns the display.
+static bool screen_begin(pax_buf_t* fb, size_t* h_res, size_t* v_res) {
     bsp_display_color_format_t format = 0;
     bsp_display_endianness_t   endian = 0;
-    if (bsp_display_get_parameters(&h_res, &v_res, &format, &endian) == ESP_OK) {
-        pax_buf_t fb = {0};
-        pax_buf_init(&fb, NULL, h_res, v_res, PAX_BUF_16_565RGB);
-        pax_buf_reversed(&fb, endian == BSP_DISPLAY_ENDIAN_BIG);
-        switch (bsp_display_get_default_rotation()) {
-            case BSP_DISPLAY_ROTATION_90:
-                pax_buf_set_orientation(&fb, PAX_O_ROT_CCW);
-                break;
-            case BSP_DISPLAY_ROTATION_180:
-                pax_buf_set_orientation(&fb, PAX_O_ROT_HALF);
-                break;
-            case BSP_DISPLAY_ROTATION_270:
-                pax_buf_set_orientation(&fb, PAX_O_ROT_CW);
-                break;
-            default:
-                break;
-        }
-        pax_background(&fb, 0xFF000000);
-        pax_draw_text(&fb, 0xFFFFA020, pax_font_sky_mono, 24, 48, 40, "Duke Nukem 3D");
+    if (bsp_display_get_parameters(h_res, v_res, &format, &endian) != ESP_OK) {
+        return false;
+    }
+    pax_buf_init(fb, NULL, *h_res, *v_res, PAX_BUF_16_565RGB);
+    pax_buf_reversed(fb, endian == BSP_DISPLAY_ENDIAN_BIG);
+    switch (bsp_display_get_default_rotation()) {
+        case BSP_DISPLAY_ROTATION_90:
+            pax_buf_set_orientation(fb, PAX_O_ROT_CCW);
+            break;
+        case BSP_DISPLAY_ROTATION_180:
+            pax_buf_set_orientation(fb, PAX_O_ROT_HALF);
+            break;
+        case BSP_DISPLAY_ROTATION_270:
+            pax_buf_set_orientation(fb, PAX_O_ROT_CW);
+            break;
+        default:
+            break;
+    }
+    pax_background(fb, 0xFF000000);
+    pax_draw_text(fb, 0xFFFFA020, pax_font_sky_mono, 24, 48, 40, "Duke Nukem 3D");
+    return true;
+}
+
+// Puts the picture on the panel. The engine does not clear the panel, so
+// the screen stays up until the game draws its first picture.
+static void screen_end(pax_buf_t* fb, size_t h_res, size_t v_res, const char* footer) {
+    pax_draw_text(fb, 0xFFA0A0A0, pax_font_sky_mono, 16, 48, pax_buf_get_height(fb) - 56, footer);
+    bsp_display_blit(0, 0, h_res, v_res, pax_buf_get_pixels(fb));
+    // The panel driver copies the picture after the call: wait for that
+    // before the picture goes away.
+    bsp_display_wait(UINT32_MAX);
+    pax_buf_destroy(fb);
+}
+
+// Draws a screen with the title, a message and a footer.
+static void show_screen(const char* message, const char* footer) {
+    pax_buf_t fb    = {0};
+    size_t    h_res = 0, v_res = 0;
+    if (screen_begin(&fb, &h_res, &v_res)) {
         pax_draw_text(&fb, 0xFFFFFFFF, pax_font_sky_mono, 16, 48, 80, message);
-        pax_draw_text(&fb, 0xFFA0A0A0, pax_font_sky_mono, 16, 48, pax_buf_get_height(&fb) - 56, footer);
-        bsp_display_blit(0, 0, h_res, v_res, pax_buf_get_pixels(&fb));
-        bsp_display_wait(UINT32_MAX);
-        pax_buf_destroy(&fb);
+        screen_end(&fb, h_res, v_res, footer);
+    }
+}
+
+// Draws the list of games, with a mark at the one that Enter starts.
+static void show_games(const int* ids, int count, int selected) {
+    pax_buf_t fb    = {0};
+    size_t    h_res = 0, v_res = 0;
+    if (screen_begin(&fb, &h_res, &v_res)) {
+        pax_draw_text(&fb, 0xFFFFFFFF, pax_font_sky_mono, 16, 48, 80, "Which game?");
+        for (int i = 0; i < count; i++) {
+            char line[48];
+            snprintf(line, sizeof(line), "%s %s", i == selected ? ">" : " ", games[ids[i]].title);
+            pax_draw_text(&fb, i == selected ? 0xFFFFFFFF : 0xFF909090, pax_font_sky_mono, 24, 48, 130 + 40 * i, line);
+        }
+        if (list_note[0] != '\0') {
+            pax_draw_text(&fb, 0xFF909090, pax_font_sky_mono, 16, 48, 130 + 40 * count + 16, list_note);
+        }
+        screen_end(&fb, h_res, v_res, "Up and down to choose, Enter to start, Esc to leave");
     }
 }
 
@@ -102,22 +175,135 @@ static esp_err_t mount_sd_card(void) {
     return err;
 }
 
-// The game takes the first file in its folder that is called duke3d*.grp,
-// in capitals or not (findGRPToUse() in game.c).
-static bool grp_file_exists(void) {
+// Which add-on a GRP file is: by its size, or else by its name. -1 for a
+// file that is neither.
+static int identify_addon(const char* name, long size, bool* by_size) {
+    *by_size = false;
+    for (int id = GAME_DC; id < GAME_COUNT; id++) {
+        if (size == games[id].size) {
+            *by_size = true;
+            return id;
+        }
+    }
+    for (int id = GAME_DC; id < GAME_COUNT; id++) {
+        if (strcasecmp(name, games[id].name) == 0) {
+            return id;
+        }
+    }
+    return -1;
+}
+
+// Looks which GRP files are in the game's folder, and fills ids[] with the
+// games that can be played, in the order of the list. Returns how many.
+static int find_games(int* ids) {
+    bool sure[GAME_COUNT] = {false};
+    memset(grp_names, 0, sizeof(grp_names));
+    list_note[0] = '\0';
+
     DIR* dir = opendir(DUKE_DATA_DIR);
-    if (dir == NULL) {
-        return false;
+    if (dir != NULL) {
+        struct dirent* entry;
+        while ((entry = readdir(dir)) != NULL) {
+            const size_t len = strlen(entry->d_name);
+            if (len < 5 || len >= sizeof(grp_names[0]) || strcasecmp(entry->d_name + len - 4, ".grp") != 0) {
+                continue;
+            }
+            char        path[sizeof(DUKE_DATA_DIR) + 1 + sizeof(entry->d_name)];
+            struct stat st;
+            snprintf(path, sizeof(path), DUKE_DATA_DIR "/%s", entry->d_name);
+            if (stat(path, &st) != 0 || S_ISDIR(st.st_mode)) {
+                continue;
+            }
+            // The game takes the first file in its folder that is called
+            // duke3d*.grp, in capitals or not (findGRPToUse() in game.c).
+            if (len >= 10 && strncasecmp(entry->d_name, "duke3d", 6) == 0) {
+                if (grp_names[GAME_DUKE3D][0] == '\0') {
+                    strlcpy(grp_names[GAME_DUKE3D], entry->d_name, sizeof(grp_names[0]));
+                    base_size = (long)st.st_size;
+                }
+                ESP_LOGI(TAG, "%s, %ld bytes: the game", entry->d_name, (long)st.st_size);
+                continue;
+            }
+            bool by_size = false;
+            int  id      = identify_addon(entry->d_name, (long)st.st_size, &by_size);
+            ESP_LOGI(TAG, "%s, %ld bytes: %s", entry->d_name, (long)st.st_size, id < 0 ? "not known" : games[id].title);
+            // A file with the right size goes before one with only the
+            // right name.
+            if (id >= 0 && (grp_names[id][0] == '\0' || (by_size && !sure[id]))) {
+                strlcpy(grp_names[id], entry->d_name, sizeof(grp_names[id]));
+                sure[id] = by_size;
+            }
+        }
+        closedir(dir);
     }
-    bool           found = false;
-    struct dirent* entry;
-    while (!found && (entry = readdir(dir)) != NULL) {
-        const size_t len = strlen(entry->d_name);
-        found = len >= 10 && strncasecmp(entry->d_name, "duke3d", 6) == 0 &&
-                strcasecmp(entry->d_name + len - 4, ".grp") == 0;
+
+    int count = 0;
+    if (grp_names[GAME_DUKE3D][0] == '\0') {
+        return 0;
     }
-    closedir(dir);
-    return found;
+    ids[count++] = GAME_DUKE3D;
+    const bool atomic = base_size == SIZE_ATOMIC_15 || base_size == SIZE_ATOMIC_14;
+    for (int id = GAME_DC; id < GAME_COUNT; id++) {
+        if (grp_names[id][0] == '\0') {
+            continue;
+        }
+        if (!atomic) {
+            ESP_LOGW(TAG, "%s needs the Atomic Edition: not in the list", games[id].title);
+            snprintf(list_note, sizeof(list_note), "The add-ons need DUKE3D.GRP of the Atomic Edition");
+            continue;
+        }
+        if (!sure[id]) {
+            ESP_LOGW(TAG, "%s is not the %s that the port knows (%ld bytes)", grp_names[id], games[id].title,
+                     games[id].size);
+        }
+        ids[count++] = id;
+    }
+    return count;
+}
+
+// Lets the player choose one of the games in ids[]. Returns its place in
+// ids[], or -1 when the player wants to leave.
+static int choose_game(const int* ids, int count) {
+    QueueHandle_t queue = NULL;
+    if (bsp_input_get_queue(&queue) != ESP_OK) {
+        return 0;
+    }
+    int selected = 0;
+    show_games(ids, count, selected);
+    // The key that started the app in the launcher is not an answer.
+    vTaskDelay(pdMS_TO_TICKS(300));
+    xQueueReset(queue);
+
+    for (;;) {
+        bsp_input_event_t event;
+        if (xQueueReceive(queue, &event, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+        // One key is several events. The navigation events have all the
+        // keys of this menu, and the three space bars each have their own.
+        if (event.type != INPUT_EVENT_TYPE_NAVIGATION || !event.args_navigation.state) {
+            continue;
+        }
+        switch (event.args_navigation.key) {
+            case BSP_INPUT_NAVIGATION_KEY_UP:
+                selected = (selected + count - 1) % count;
+                show_games(ids, count, selected);
+                break;
+            case BSP_INPUT_NAVIGATION_KEY_DOWN:
+                selected = (selected + 1) % count;
+                show_games(ids, count, selected);
+                break;
+            case BSP_INPUT_NAVIGATION_KEY_RETURN:
+            case BSP_INPUT_NAVIGATION_KEY_SPACE_L:
+            case BSP_INPUT_NAVIGATION_KEY_SPACE_M:
+            case BSP_INPUT_NAVIGATION_KEY_SPACE_R:
+                return selected;
+            case BSP_INPUT_NAVIGATION_KEY_ESC:
+                return -1;
+            default:
+                break;
+        }
+    }
 }
 
 void app_main(void) {
@@ -167,7 +353,9 @@ void app_main(void) {
     sdlog_flush();
 #endif
 
-    if (!grp_file_exists()) {
+    int ids[GAME_COUNT];
+    int count = find_games(ids);
+    if (count == 0) {
         fatal_message("Game data not found.\n\n"
                       "Copy DUKE3D.GRP to the folder " DUKE_FOLDER "\non the SD card.\n\n"
                       "The Atomic Edition, the World Tour\n"
@@ -176,10 +364,27 @@ void app_main(void) {
         return;
     }
 
+    // With an add-on that is not in the list the player gets the list also
+    // for one game: it says why the add-on is not there.
+    int chosen = 0;
+    if (count > 1 || list_note[0] != '\0') {
+        chosen = choose_game(ids, count);
+        if (chosen < 0) {
+#ifndef DUKE_RELEASE
+            sdlog_stop();
+#endif
+            bsp_device_restart_to_launcher();
+            return;
+        }
+    }
+
+    const int    id    = ids[chosen];
+    duke_addon_t addon = games[id].addon;
+    addon.grp          = grp_names[id];
     show_screen("Loading...", "Leave the game with Quit Game in the main menu");
-    ESP_LOGI(TAG, "Starting the game");
+    ESP_LOGI(TAG, "Starting %s (%s)", games[id].title, grp_names[id]);
 #ifndef DUKE_RELEASE
     sdlog_flush();
 #endif
-    duke_tanmatsu_start(fatal_message);
+    duke_tanmatsu_start(id == GAME_DUKE3D ? NULL : &addon, fatal_message);
 }

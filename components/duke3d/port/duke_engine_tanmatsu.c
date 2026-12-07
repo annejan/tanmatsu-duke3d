@@ -141,6 +141,11 @@ static const struct {
     {26524524, 0xBBC9CE44, "Duke Nukem 3D 1.3D"},
     {44348015, 0xF514A6AC, "Plutonium Pak 1.4"},
     {44356548, CRC_ATOMIC_15, "Atomic Edition 1.5 or World Tour"},
+    // The add-ons (main/main.c), which the game loads on top of the Atomic
+    // Edition
+    {8410183, 0xA8CF80DA, "Duke It Out in D.C."},
+    {16169365, 0xF1CAE8E4, "Nuclear Winter"},
+    {22213819, 0x18F01C5B, "Caribbean: Life's a Beach"},
 };
 
 // Called by initgroupfile() before it reads the next part of the file for

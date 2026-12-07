@@ -46,10 +46,15 @@ int main(int argc, char* argv[]);
 
 static TaskHandle_t game_handle = NULL;
 
+// The add-on: the game's command line, and the folder for its saved games
+// ("" for the game itself).
+static char  arg_grp[80], arg_con[80];
+static char* game_argv[4];
+static int   game_argc;
+static char  save_folder[32];
+
 static void game_task(void* arg) {
     (void)arg;
-    static char  arg0[] = "duke3d";
-    static char* argv[] = {arg0, NULL};
 
     ESP_LOGI(TAG, "Starting Duke Nukem 3D, data in %s", DUKE_DATA_DIR);
     sdlog_flush();
@@ -57,7 +62,7 @@ static void game_task(void* arg) {
     // (Engine/src/display.c). This is its ceiling: the largest 4:3 mode
     // that fits the panel (see SDL_ListModes() in sdl12_video.c).
     setenv("BUILD_MAXSCREENRES", "640x480", 1);
-    int result = main(1, argv);
+    int result = main(game_argc, game_argv);
     ESP_LOGI(TAG, "The game returned %d", result);
     duke_tanmatsu_quit();
 }
@@ -101,8 +106,25 @@ static void heartbeat_task(void* arg) {
 
 static void (*show_error)(const char* message);
 
-void duke_tanmatsu_start(void (*show_error_function)(const char* message)) {
+void duke_tanmatsu_start(const duke_addon_t* addon, void (*show_error_function)(const char* message)) {
     show_error = show_error_function;
+    static char arg0[] = "duke3d";
+    game_argv[game_argc++] = arg0;
+    if (addon != NULL) {
+        snprintf(arg_grp, sizeof(arg_grp), "/g%s", addon->grp);
+        game_argv[game_argc++] = arg_grp;
+        if (addon->con != NULL) {
+            snprintf(arg_con, sizeof(arg_con), "/x%s", addon->con);
+            game_argv[game_argc++] = arg_con;
+        }
+        strlcpy(save_folder, addon->folder, sizeof(save_folder));
+        char path[sizeof(DUKE_DATA_DIR) + 1 + sizeof(save_folder)];
+        snprintf(path, sizeof(path), DUKE_DATA_DIR "/%s", save_folder);
+        mkdir(path, 0777);
+        ESP_LOGI(TAG, "Add-on %s%s%s, saved games in %s", addon->grp, addon->con ? " with " : "",
+                 addon->con ? addon->con : "", path);
+    }
+    game_argv[game_argc] = NULL;
     heap_caps_register_failed_alloc_callback(alloc_failed);
     esp_reset_reason_t reason = esp_reset_reason();
     if (reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT || reason == ESP_RST_TASK_WDT || reason == ESP_RST_WDT) {
@@ -251,10 +273,18 @@ static void listing_read(void) {
     closedir(dir);
 }
 
+// An add-on keeps its saved games (game0.sav to game9.sav) in a folder of
+// its own: a game saved in one add-on does not load in another. True when
+// `path` is the name of a saved game, and the add-on has such a folder.
+static bool is_saved_game(const char* path) {
+    return save_folder[0] != '\0' && path != NULL && strlen(path) == 9 && strncasecmp(path, "game", 4) == 0 &&
+           path[4] >= '0' && path[4] <= '9' && strcasecmp(path + 5, ".sav") == 0;
+}
+
 // True when `path`, as the game gave it, is a name in DUKE_DATA_DIR that is
 // not there. FAT does not tell capitals from small letters.
 static bool known_missing(const char* path) {
-    if (path == NULL || path[0] == '/' || listing_useless) {
+    if (path == NULL || path[0] == '/' || listing_useless || is_saved_game(path)) {
         return false;
     }
     while (path[0] == '.' && (path[1] == '/' || path[1] == '\\')) {
@@ -287,7 +317,8 @@ static const char* absolute(const char* path, char* buf) {
     if (path[0] == '.' && path[1] == '\0') {
         path++;
     }
-    int n = snprintf(buf, PATH_SIZE, "%s%s%s", DUKE_DATA_DIR, path[0] ? "/" : "", path);
+    int n = is_saved_game(path) ? snprintf(buf, PATH_SIZE, "%s/%s/%s", DUKE_DATA_DIR, save_folder, path)
+                                : snprintf(buf, PATH_SIZE, "%s%s%s", DUKE_DATA_DIR, path[0] ? "/" : "", path);
     if (n >= PATH_SIZE) {
         n = PATH_SIZE - 1;
     }
