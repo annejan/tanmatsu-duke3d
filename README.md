@@ -116,6 +116,12 @@ make run DEVICE=tanmatsu            # start it
 
 Use `DEVICE=konsool` for the Konsool.
 
+When the badge's app storage (AppFS) is full, use `make install-sd` in place
+of `make install`. It puts the app in `/sd/apps/com.annejan.duke3d` on the
+SD card. The launcher lists it from there and copies it into AppFS when it
+starts. Start it from the launcher: `make run` only starts an app that is in
+AppFS.
+
 This is the debug build. It writes a log to `/sd/duke3d/log.txt` and the
 game's messages to `/sd/duke3d/stdout.txt`. After a crash, it writes a
 report to the log of the next run. Add `RELEASE=1` to `make build` and

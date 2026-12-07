@@ -79,6 +79,25 @@ install-metadata:
 	./badgelink.sh fs upload $(APP_DIR)/icon32.png ../../metadata/icon32.png; \
 	./badgelink.sh fs upload $(APP_DIR)/icon64.png ../../metadata/icon64.png
 
+# Install on the SD card. The launcher lists the app from /sd/apps and copies
+# it into AppFS when it starts, so the app does not keep a place in AppFS.
+# "fs mkdir" on a folder that exists makes badgelink wait for a time-out:
+# look first.
+SD_APP_DIR ?= /sd/apps/$(APP_SLUG)
+APP_EXECUTABLE ?= duke3d.bin
+
+.PHONY: install-sd
+install-sd: build
+	cd badgelink/tools; \
+	for dir in /sd/apps $(SD_APP_DIR); do \
+		./badgelink.sh fs stat $$dir > /dev/null 2>&1 || ./badgelink.sh fs mkdir $$dir; \
+	done; \
+	./badgelink.sh fs upload $(SD_APP_DIR)/metadata.json ../../metadata/metadata.json; \
+	./badgelink.sh fs upload $(SD_APP_DIR)/icon16.png ../../metadata/icon16.png; \
+	./badgelink.sh fs upload $(SD_APP_DIR)/icon32.png ../../metadata/icon32.png; \
+	./badgelink.sh fs upload $(SD_APP_DIR)/icon64.png ../../metadata/icon64.png; \
+	./badgelink.sh fs upload $(SD_APP_DIR)/$(APP_EXECUTABLE) ../../$(BUILD)/application.bin
+
 .PHONY: run
 run:
 	cd badgelink/tools; ./badgelink.sh start $(APP_SLUG)
