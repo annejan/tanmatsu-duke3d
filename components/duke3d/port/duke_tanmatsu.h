@@ -9,7 +9,9 @@
 extern "C" {
 #endif
 
+#ifndef DUKE_SD_MOUNT  // the PC test has another one (tools/host)
 #define DUKE_SD_MOUNT "/sd"
+#endif
 // The game's folder as the user sees it on the SD card, and as the app does.
 #define DUKE_FOLDER   "/duke3d"
 #define DUKE_DATA_DIR DUKE_SD_MOUNT DUKE_FOLDER

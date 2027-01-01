@@ -27,6 +27,8 @@
 #include "pax_text.h"
 #include "sdlog.h"
 #include "tpk_audio_launcher.h"
+#include "usb_mouse.h"
+#include "usb_pad.h"
 
 static char const TAG[] = "main";
 
@@ -132,24 +134,45 @@ static void show_games(const int* ids, int count, int selected) {
         if (list_note[0] != '\0') {
             pax_draw_text(&fb, 0xFF909090, pax_font_sky_mono, 16, 48, 130 + 40 * count + 16, list_note);
         }
-        screen_end(&fb, h_res, v_res, "Up and down to choose, Enter to start, Esc to leave");
+        screen_end(&fb, h_res, v_res, "Up and down to choose, Enter or (A) to start, Esc or (B) to leave");
     }
 }
+
+// Waits for a badge key or a button of the gamepad. True for a key, which is
+// then in `event`. False for the gamepad: `buttons` has what was pressed.
+static bool wait_input(QueueHandle_t queue, bsp_input_event_t* event, unsigned* buttons) {
+    for (;;) {
+        if (xQueueReceive(queue, event, pdMS_TO_TICKS(10)) == pdTRUE) {
+            return true;
+        }
+        usb_pad_sample();
+        usb_pad_buttons(buttons);
+        if (*buttons != 0) {
+            return false;
+        }
+    }
+}
+
+#define PRESSED(buttons, button) (((buttons) >> (button) & 1) != 0)
 
 // Shows a message on the panel until a key is pressed, then returns to the
 // launcher.
 static void fatal_message(const char* message) {
     ESP_LOGE(TAG, "%s", message);
     show_screen(message, "Press any key to return to the launcher");
+    usb_host_start(0);  // a gamepad closes the message too
 
     QueueHandle_t queue = NULL;
     if (bsp_input_get_queue(&queue) == ESP_OK) {
         bsp_input_event_t event;
+        unsigned          buttons;
         // A key that was down when the game stopped is released about now:
         // that is not an answer. Nor is a button of a USB mouse.
         vTaskDelay(pdMS_TO_TICKS(500));
         xQueueReset(queue);
-        while (xQueueReceive(queue, &event, portMAX_DELAY) == pdTRUE) {
+        usb_pad_sample();
+        usb_pad_buttons(&buttons);
+        while (wait_input(queue, &event, &buttons)) {
             if (event.type == INPUT_EVENT_TYPE_KEYBOARD) {
                 break;
             }
@@ -273,13 +296,27 @@ static int choose_game(const int* ids, int count) {
     }
     int selected = 0;
     show_games(ids, count, selected);
+    usb_host_start(0);
     // The key that started the app in the launcher is not an answer.
     vTaskDelay(pdMS_TO_TICKS(300));
     xQueueReset(queue);
 
     for (;;) {
         bsp_input_event_t event;
-        if (xQueueReceive(queue, &event, portMAX_DELAY) != pdTRUE) {
+        unsigned          buttons;
+        if (!wait_input(queue, &event, &buttons)) {
+            if (PRESSED(buttons, PAD_A) || PRESSED(buttons, PAD_START)) {
+                return selected;
+            }
+            if (PRESSED(buttons, PAD_B) || PRESSED(buttons, PAD_BACK)) {
+                return -1;
+            }
+            const int step = (PRESSED(buttons, PAD_DOWN) || PRESSED(buttons, PAD_STICK_DOWN)) -
+                             (PRESSED(buttons, PAD_UP) || PRESSED(buttons, PAD_STICK_UP));
+            if (step != 0) {
+                selected = (selected + count + step) % count;
+                show_games(ids, count, selected);
+            }
             continue;
         }
         // One key is several events. The navigation events have all the
@@ -378,7 +415,10 @@ void app_main(void) {
     // A run by script takes the game itself.
     int        chosen   = 0;
     const bool scripted = autorun_open();
-    if (!scripted && (count > 1 || list_note[0] != '\0')) {
+    if (autorun_list()) {
+        autorun_start();
+    }
+    if ((!scripted || autorun_list()) && (count > 1 || list_note[0] != '\0')) {
         chosen = choose_game(ids, count);
         if (chosen < 0) {
 #ifndef DUKE_RELEASE

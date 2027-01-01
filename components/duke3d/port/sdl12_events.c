@@ -23,6 +23,10 @@
 //
 // A USB mouse in the USB-A port (port/usb_mouse.c) gives SDL mouse events.
 // The engine only wants the distance moved, and the buttons.
+//
+// A USB gamepad (port/usb_pad.c) is keys here while the game shows a menu, a
+// film or a question. In play its buttons are actions of the game
+// (port/duke_pad.c).
 
 #include <SDL.h>
 
@@ -30,12 +34,14 @@
 
 #include "audio.h"
 #include "bsp/input.h"
+#include "duke_pad.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "sdl12_tanmatsu.h"
 #include "usb_mouse.h"
+#include "usb_pad.h"
 
 #ifndef DUKE_RELEASE
 static char const TAG[] = "sdl-events";
@@ -449,6 +455,102 @@ static void poll_mouse(void)
     }
 }
 
+// Gamepad
+
+static bool by_pad;  // the last key came from the gamepad
+
+bool sdl12_events_by_pad(void)
+{
+    return by_pad;
+}
+
+// What a button is as a key. The demo only listens to Esc, which opens the
+// menu: there A does that too. Start is Esc everywhere.
+static SDLKey pad_key(int button)
+{
+    switch (button) {
+        case PAD_A: return duke_pad_in_demo() ? SDLK_ESCAPE : SDLK_RETURN;
+        case PAD_B:
+        case PAD_BACK:
+        case PAD_START: return SDLK_ESCAPE;
+        case PAD_X: return SDLK_BACKSPACE;
+        case PAD_Y: return SDLK_DELETE;
+        case PAD_UP:
+        case PAD_STICK_UP: return SDLK_UP;
+        case PAD_DOWN:
+        case PAD_STICK_DOWN: return SDLK_DOWN;
+        case PAD_LEFT:
+        case PAD_STICK_LEFT: return SDLK_LEFT;
+        case PAD_RIGHT:
+        case PAD_STICK_RIGHT: return SDLK_RIGHT;
+        default: return SDLK_UNKNOWN;
+    }
+}
+
+static void poll_pad(void)
+{
+    // What each button became when it went down: it stays that until it is let
+    // go. A menu that opens lets go of the actions, and the button then does
+    // nothing until it is pressed again.
+    static enum { PAD_FREE, PAD_KEY, PAD_ACTION, PAD_SPENT } as[PAD_BUTTONS];
+    static SDLKey   key[PAD_BUTTONS];
+    static unsigned waiting;  // went down, and not done yet
+    static bool     was_play;
+    static unsigned frame[PAD_BUTTONS], looks[PAD_BUTTONS];
+    static int64_t  since[PAD_BUTTONS];
+
+    unsigned       pressed;
+    const unsigned down = usb_pad_buttons(&pressed);
+    const bool     play = duke_pad_in_play();
+    if (play != was_play) {
+        was_play = play;
+        waiting  = 0;
+        for (int i = 0; i < PAD_BUTTONS; i++) {
+            if (as[i] == PAD_ACTION) {
+                duke_pad_action(i, false);
+                as[i] = PAD_SPENT;
+            }
+        }
+    }
+    waiting |= pressed;
+
+    for (int i = 0; i < PAD_BUTTONS; i++) {
+        const unsigned bit = 1u << i;
+        if (as[i] == PAD_FREE && (waiting & bit)) {
+            waiting &= ~bit;
+            since[i] = esp_timer_get_time();
+            frame[i] = sdl12_video_frame_number();
+            looks[i] = duke_pad_looks();
+            if (play && i != PAD_START) {
+                as[i] = PAD_ACTION;
+                duke_pad_action(i, true);
+            } else {
+                as[i]  = PAD_KEY;
+                key[i] = pad_key(i);
+                push_key(key[i], true);
+                by_pad = true;
+                if (repeat_sym == key[i]) {
+                    repeat_sym = SDLK_UNKNOWN;  // the menus repeat the arrows themselves
+                }
+            }
+        } else if (as[i] != PAD_FREE && !(down & bit)) {
+            // The game looks at its keys once a frame, and in play 30 times a
+            // second. A tap that ended before that waits for it, but not for a
+            // game that shows no frames.
+            const bool seen = sdl12_video_frame_number() - frame[i] >= 2 && (as[i] != PAD_ACTION || duke_pad_looks() != looks[i]);
+            if (as[i] != PAD_SPENT && !seen && esp_timer_get_time() - since[i] < 250000) {
+                continue;
+            }
+            if (as[i] == PAD_KEY) {
+                push_key(key[i], false);
+            } else if (as[i] == PAD_ACTION) {
+                duke_pad_action(i, false);
+            }
+            as[i] = PAD_FREE;
+        }
+    }
+}
+
 int SDL_ShowCursor(int toggle)
 {
     if (toggle == SDL_ENABLE || toggle == SDL_DISABLE) {
@@ -490,6 +592,7 @@ static struct {
 static void handle_scancode(uint32_t code)
 {
     const bool release = (code & BSP_INPUT_SCANCODE_RELEASE_MODIFIER) != 0;
+    by_pad = false;
     code &= ~(uint32_t)BSP_INPUT_SCANCODE_RELEASE_MODIFIER;
     if (code == BSP_INPUT_SCANCODE_SPACE) {
         // The badge's three space keys, and the space bar of a USB keyboard
@@ -529,6 +632,7 @@ static void handle_scancode(uint32_t code)
 
 static void handle_navigation(const bsp_input_event_args_navigation_t* nav)
 {
+    by_pad = false;
     switch (nav->key) {
         case BSP_INPUT_NAVIGATION_KEY_SPACE_L:
             push_key(SDLK_LCTRL, nav->state);
@@ -555,7 +659,8 @@ static void handle_navigation(const bsp_input_event_args_navigation_t* nav)
 // level. One key is three or four events, and a USB mouse sends one for
 // every report while a button is down. A lost key release is a key that
 // stays down. So a task takes the events from the BSP at once, and keeps
-// the ones the game wants in a queue with more room.
+// the ones the game wants in a queue with more room. It also looks at the
+// gamepad, every 10 ms.
 static QueueHandle_t bsp_queue, game_queue;
 static TaskHandle_t  drain_handle;
 
@@ -564,7 +669,9 @@ static void drain_task(void* arg)
     (void)arg;
     bsp_input_event_t event;
     for (;;) {
-        if (xQueueReceive(bsp_queue, &event, portMAX_DELAY) != pdTRUE) {
+        const bool received = xQueueReceive(bsp_queue, &event, pdMS_TO_TICKS(10)) == pdTRUE;
+        usb_pad_sample();
+        if (!received) {
             continue;
         }
         bool wanted = false;
@@ -686,6 +793,7 @@ void SDL_PumpEvents(void)
     }
     if (queue_count < QUEUE_SIZE - 16) {
         poll_mouse();
+        poll_pad();
     }
     repeat_keys();
     sdl12_video_idle();

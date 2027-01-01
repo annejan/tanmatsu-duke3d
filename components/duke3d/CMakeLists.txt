@@ -54,18 +54,18 @@ set(engine_srcs
     ${GEN}/tiles.c
 )
 
-# The game. game.c, config.c, global.c and sounds.c are patched copies, see below.
+# The game. control.c, player.c, menues.c, game.c, config.c, global.c and sounds.c are patched copies, see below.
 set(game_srcs
     ${C}/Game/src/actors.c
     ${C}/Game/src/animlib.c
     ${C}/Game/src/console.c
-    ${C}/Game/src/control.c
+    ${GEN}/control.c
     ${C}/Game/src/cvar_defs.c
     ${C}/Game/src/cvars.c
     ${C}/Game/src/gamedef.c
     ${C}/Game/src/keyboard.c
     ${GEN}/menues.c
-    ${C}/Game/src/player.c
+    ${GEN}/player.c
     ${C}/Game/src/premap.c
     ${C}/Game/src/rts.c
     ${C}/Game/src/scriplib.c
@@ -94,6 +94,7 @@ set(audio_srcs
 # engine.
 set(port_engine_srcs
     port/dsl_tanmatsu.c
+    port/duke_pad.c
     port/duke_engine_tanmatsu.c
 )
 
@@ -105,6 +106,7 @@ set(port_srcs
     port/display.c
     port/duke_tanmatsu.c
     port/music_tanmatsu.cpp
+    port/padscript.c
     port/sdl12_audio.c
     port/sdl12_core.c
     port/sdl12_events.c
@@ -112,6 +114,7 @@ set(port_srcs
     port/sdlog.c
     port/tpk_audio_launcher.c
     port/usb_mouse.c
+    port/usb_pad.c
 )
 
 # A text to find or to put in its place cannot have a semicolon in it: CMake
@@ -139,9 +142,24 @@ duke_patched_copy(Game/src/game.c
 # The video set-up menu says in the log what it holds (debug build): which
 # line the cursor is on, which resolution is chosen, and whether Enter sets
 # it. The patch is in the line that the menu runs every frame.
+#
+# A game that is saved with the gamepad gets the level's name, and Esc puts the
+# old one back. The cursor of the line to type in is always at its end.
 duke_patched_copy(Game/src/menues.c
+    "ud.savegame[x][0] = 0" "ud.savegame[x][0] = 0, duke_pad_save_name(ud.savegame[x])"
+    "inputloc = strlen(&ud.savegame[current_menu-2000][0])" "duke_pad_save_name(ud.savegame[current_menu-2000])"
+    "x = strget((320>>1),184," "inputloc = strlen(ud.savegame[current_menu-360]), x = strget((320>>1),184,"
+    "//        readsavenames()" "duke_pad_save_name_undo()"
     "onbar = (probey == 3 || probey == 4)"
     "onbar = duke_tanmatsu_video_menu(lastkeysetup, current_resolution, (probey == 3 || probey == 4))")
+
+# The gamepad (port/duke_pad.c). Its buttons set the joystick's action bits,
+# which the game only looks at when its settings say that there is a joystick.
+# Its sticks are added to what the keys do, before the game limits that.
+duke_patched_copy(Game/src/control.c
+    "if((ControllerType == controltype_keyboardandjoystick) ||" "if(1 ||")
+duke_patched_copy(Game/src/player.c
+    "if(vel < -MAXVEL)" "if(duke_pad_move(keymove, &vel, &svel, &angvel, &horiz), vel < -MAXVEL)")
 
 # The cache says why it gives up, and then stops with an empty message.
 duke_patched_copy(Engine/src/cache.c

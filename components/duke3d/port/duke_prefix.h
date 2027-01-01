@@ -62,6 +62,11 @@ int filelength(int fd);
 #define itoa   duke_itoa
 #define ltoa   duke_ltoa
 
+// The gamepad (port/duke_pad.c): its sticks, and a name for a saved game.
+void duke_pad_move(int walk, int* forward, int* left, int* turn, int* look);
+void duke_pad_save_name(char* name);
+void duke_pad_save_name_undo(void);
+
 // The GRP file (port/duke_engine_tanmatsu.c): its checksum without reading
 // all of it, the checksum as the game is to see it, and reading from it.
 _Bool        duke_tanmatsu_known_grp(int fd, unsigned int* crc);

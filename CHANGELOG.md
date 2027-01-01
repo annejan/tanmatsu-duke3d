@@ -1,5 +1,14 @@
 # Changes
 
+## 0.3.0
+
+- A USB gamepad in the USB-A port plays the game, with two analogue sticks. It
+  works in the list of add-ons, in every menu and for the questions too. The
+  README has its buttons. A game that you save with it gets the level's name.
+
+Saved games, settings and keys stay as they are. Checked with a made-up gamepad by
+script, not with a real one.
+
 ## 0.2.2 (2027-01-01)
 
 - Reading or writing the SD card could fail when the badge's fast memory was

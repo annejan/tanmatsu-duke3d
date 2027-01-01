@@ -9,6 +9,7 @@
 
 #include "cardtest.h"
 #include "duke_tanmatsu.h"
+#include "padscript.h"
 #include "sdl12_tanmatsu.h"
 #include "sdlog.h"
 
@@ -30,6 +31,7 @@
 static const char TAG[] = "autorun";
 
 static FILE* script;
+static bool  with_list;
 
 bool autorun_open(void) {
     static const char from[] = DUKE_DATA_DIR "/keys.txt";
@@ -45,6 +47,10 @@ bool autorun_open(void) {
     if (script == NULL) {
         return false;
     }
+    char first[16] = "";
+    fgets(first, sizeof(first), script);
+    with_list = strncmp(first, "list", 4) == 0;
+    rewind(script);
     mkdir(FOLDER, 0777);
     remove(FOLDER "/duke3d.cfg");
     for (int i = 0; i < 10; i++) {
@@ -58,6 +64,43 @@ bool autorun_open(void) {
 
 bool autorun_active(void) {
     return script != NULL;
+}
+
+bool autorun_list(void) {
+    return script != NULL && with_list;
+}
+
+static void down_for(int ms) {
+    vTaskDelay(pdMS_TO_TICKS(ms > 0 ? ms : 100));
+}
+
+// "pad <what> [ms]"
+static void pad(const char* line) {
+    char what[16] = "";
+    int  ms       = 0;
+    sscanf(line, "%*f %*s %15s %d", what, &ms);
+    const char* name = what + (what[0] == '+' || what[0] == '-');
+    bool        good = what[0] == '-' || padscript_button(name, true);
+    if (what[0] != '+') {
+        if (what[0] != '-') {
+            down_for(ms);
+        }
+        good = padscript_button(name, false) && good;
+    }
+    if (!good) {
+        ESP_LOGE(TAG, "No button \"%s\"", what);
+    }
+}
+
+// "stick <lx> <ly> <rx> <ry> [ms]"
+static void stick(const char* line) {
+    int lx = 128, ly = 128, rx = 128, ry = 128, ms = 0;
+    sscanf(line, "%*f %*s %d %d %d %d %d", &lx, &ly, &rx, &ry, &ms);
+    padscript_sticks(lx, ly, rx, ry);
+    if (ms > 0) {
+        down_for(ms);
+        padscript_sticks(128, 128, 128, 128);
+    }
 }
 
 static void shot(int seconds) {
@@ -80,7 +123,7 @@ static void shot(int seconds) {
 
 static void autorun_task(void* arg) {
     (void)arg;
-    while (sdl12_video_frame_number() == 0) {
+    while (!with_list && sdl12_video_frame_number() == 0) {
         vTaskDelay(pdMS_TO_TICKS(20));
     }
     const int64_t begin = esp_timer_get_time();
@@ -95,17 +138,22 @@ static void autorun_task(void* arg) {
         if (wait > 0) {
             vTaskDelay(pdMS_TO_TICKS(wait / 1000));
         }
-        ESP_LOGI(TAG, "AUTORUN %.1f s: %s", (double)at, what);
+        line[strcspn(line, "\r\n")] = '\0';
+        ESP_LOGI(TAG, "AUTORUN %s", line);
         if (strcmp(what, "leave") == 0) {
             sdl12_events_script_power();
         } else if (strcmp(what, "cardtest") == 0) {
             cardtest_run(FOLDER);
+        } else if (strcmp(what, "pad") == 0) {
+            pad(line);
+        } else if (strcmp(what, "stick") == 0) {
+            stick(line);
         } else if (strcmp(what, "shot") == 0) {
             shot((int)at);
         } else {
             const uint32_t code = strtoul(what, NULL, 16);
             sdl12_events_script_key(code, true);
-            vTaskDelay(pdMS_TO_TICKS(ms > 0 ? ms : 100));
+            down_for(ms);
             sdl12_events_script_key(code, false);
         }
         sdlog_flush();
@@ -118,7 +166,12 @@ static void autorun_task(void* arg) {
 void autorun_start(void) {
     // Above the picture, the sound and the input: the card's test must not
     // wait in the middle, with the internal RAM full.
-    if (script != NULL && xTaskCreatePinnedToCore(autorun_task, "duke-autorun", 6144, NULL, 11, NULL, 1) != pdPASS) {
+    static bool started;
+    if (script == NULL || started) {
+        return;
+    }
+    started = true;
+    if (xTaskCreatePinnedToCore(autorun_task, "duke-autorun", 6144, NULL, 11, NULL, 1) != pdPASS) {
         ESP_LOGE(TAG, "AUTORUN could not start");
     }
 }

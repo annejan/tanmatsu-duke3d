@@ -7,9 +7,9 @@ portable version of the source code that 3D Realms released in 2003, with the
 Build engine's software renderer.
 
 > **Status: work in progress.** The game plays on the Tanmatsu, with sound,
-> music and a USB mouse, at about 45 frames per second. It is little tested:
+> music, a USB mouse and a USB gamepad, at about 45 frames per second. It is little tested:
 > only the first levels, with the Atomic Edition and its three add-ons.
-> [CHANGELOG.md](CHANGELOG.md) has what is new in version 0.2.2.
+> [CHANGELOG.md](CHANGELOG.md) has what is new in version 0.3.0.
 
 The app also builds for the Konsool, which is the same hardware.
 
@@ -32,7 +32,7 @@ they are not tested yet:
 
 The add-ons of the Atomic Edition work too: copy their GRP files next to
 `DUKE3D.GRP`. Then the app asks which game to start: choose with the up and
-down arrow keys and press Enter.
+down arrow keys and press Enter, or with a gamepad and A.
 
 | File | Add-on |
 |---|---|
@@ -53,42 +53,45 @@ Each add-on keeps its saved games in a folder of its own: `/duke3d/dukedc`,
 
 ## Controls
 
-The keys are Duke Nukem 3D's own. The defaults are:
+The keys are Duke Nukem 3D's own. These are the defaults. You can change the
+keys in Options, Keyboard Setup, and the mouse in Options, Mouse Setup. The
+buttons of the gamepad are fixed.
 
-| Key | Action |
-|---|---|
-| Arrow keys | Walk and turn |
-| Left space bar | Fire (left Ctrl) |
-| Middle space bar | Open doors, use switches (space) |
-| Right space bar | Strafe: the arrow keys step sideways (left Alt) |
-| Comma, period | Step left, right |
-| A, Z | Jump, crouch |
-| Shift | Run or walk |
-| 1 to 0 | Weapons |
-| Apostrophe, semicolon | Next, previous weapon |
-| Fn + up, down arrow | Look up, down (Page Up, Page Down) |
-| Fn + left, right arrow | Aim up, down (Home, End) |
-| Fn + Tab, Fn + Backspace | Look left, right (Insert, Delete) |
-| Fn + Enter | Centre the view (keypad 5) |
-| Fn + C | Auto run on or off (Caps Lock) |
-| Fn + H | Holster the weapon (Scroll Lock) |
-| Fn + P | Pause |
-| Enter | Use the inventory item |
-| [ and ] | Previous, next inventory item |
-| Tab | Map |
-| - and = | Smaller, larger picture |
-| Esc | Menu |
-| F1 to F6 | The game's F1 to F6: help, save, load, and so on |
-| Fn + F1 to F6 | The game's F7 to F12 |
-| Volume keys | Volume; the game starts at the launcher's |
-| Fn + F | Show or hide the frame rate |
+| Badge or USB keyboard | USB gamepad | USB mouse | Action |
+|---|---|---|---|
+| Up, down arrow | Left stick | Forward, back | Walk |
+| Left, right arrow | Right stick | Left, right | Turn |
+| Comma, period; or right space bar (left Alt) with the left, right arrow | Left stick | | Step sideways |
+| Left space bar (left Ctrl) | Right trigger | Left button | Fire |
+| Middle space bar (space) | X | Middle button | Open doors, use switches |
+| A, Z | A, B | Right button to jump | Jump, crouch |
+| Apostrophe, semicolon | Right, left shoulder | Wheel | Next, previous weapon |
+| 1 to 0 | | | Weapons |
+| C | Left trigger | | Quick kick |
+| Enter | Y | | Use the inventory item |
+| [ and ] | D-pad left, right | | Previous, next inventory item |
+| J, M | D-pad up, down | | Jetpack, medkit |
+| Shift | | | Run or walk, while you hold it |
+| Fn + C (Caps Lock) | Press the left stick | | Auto run on or off |
+| Fn + up, down arrow (Page Up, Page Down) | Right stick | | Look up, down |
+| Fn + left, right arrow (Home, End) | Right stick | | Aim up, down |
+| Fn + Tab, Fn + Backspace (Insert, Delete) | | | Look left, right |
+| Fn + Enter (keypad 5) | Press the right stick | | Centre the view |
+| Tab | Back | | Map |
+| - and = | D-pad down, up on the map | | Smaller, larger picture or map |
+| Fn + H (Scroll Lock) | | | Holster the weapon |
+| Fn + P | | | Pause |
+| Esc | Start | | Menu |
+| F1 to F6 | | | The game's F1 to F6: help, save, load, and so on |
+| Fn + F1 to F6 | | | The game's F7 to F12 |
+| Volume keys | | | Volume; the game starts at the launcher's |
+| Fn + F | | | Show or hide the frame rate |
 
-You can change them in Options, Keyboard Setup.
-
-A USB mouse in the USB-A port also works. It turns, and its buttons are:
-left to fire, right to jump, middle to open, and the wheel for the previous
-and the next weapon. You can change them in Options, Mouse Setup. A USB
-keyboard works too.
+The gamepad goes in the USB-A port, before the start or later. In the menus,
+the left stick or the d-pad moves, A chooses and says yes, and B goes back and
+says no. A also passes the films and the screens that wait for a key. When Duke
+is dead, A starts the level again, although the game asks for the space bar. A
+game that you save with the gamepad gets the name of the level.
 
 The game starts in 320×200, the resolution it was made for. Options, Video
 Setup has more: 320×240, 640×350, 640×400 and 640×480. Choose one with the
@@ -127,7 +130,8 @@ This is the debug build. It writes a log to `/sd/duke3d/log.txt` and the
 game's messages to `/sd/duke3d/stdout.txt`. After a crash, it writes a
 report to the log of the next run. It also plays a script of key presses,
 `/sd/duke3d/keys.txt`, with nobody at the badge: see
-`components/duke3d/port/autorun.h`. Add `RELEASE=1` to `make build` and
+`components/duke3d/port/autorun.h`. The script can also use a made-up gamepad.
+The same script runs on a PC, see `tools/host`. Add `RELEASE=1` to `make build` and
 `make install` for the release build, which leaves all that out.
 
 ## How it works
@@ -148,7 +152,9 @@ report to the log of the next run. It also plays a script of key presses,
     onto the 800×480 panel.
   - `sdl12_events.c` converts the BSP's PC scancodes into SDL 1.2 key
     events, and the USB mouse (`usb_mouse.c`, `components/badge_hid`) into
-    SDL 1.2 mouse events.
+    SDL 1.2 mouse events. A USB gamepad (`usb_pad.c`) is keys in the menus.
+    In the game its buttons and sticks go to the game's own actions
+    (`duke_pad.c`).
   - `sdl12_audio.c` converts the game's 22050 Hz sound to the codec's
     44100 Hz 16-bit stereo. `audio.c` sends it to the codec.
 - The game's sound library (the Apogee Sound System's MultiVoc) mixes into a

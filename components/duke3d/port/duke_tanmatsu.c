@@ -140,7 +140,8 @@ void duke_tanmatsu_start(const duke_addon_t* addon, void (*show_error_function)(
     if (res != pdPASS) {
         ESP_LOGE(TAG, "Could not start the game task");
     }
-    usb_mouse_start();
+    // Let the game get through its start before the USB host claims its share.
+    usb_host_start(3000);
     autorun_start();
 #ifndef DUKE_RELEASE
     xTaskCreatePinnedToCore(heartbeat_task, "duke-heartbeat", 3072, NULL, 2, NULL, 1);
