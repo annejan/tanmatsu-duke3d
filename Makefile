@@ -5,7 +5,7 @@ PORT ?= /dev/ttyACM0
 # Application metadata (see metadata/metadata.json)
 APP_SLUG ?= com.annejan.duke3d
 APP_TITLE ?= Duke Nukem 3D
-APP_REVISION ?= 1
+APP_REVISION ?= 2
 APP_DIR ?= /int/apps/$(APP_SLUG)
 
 # Build parameters

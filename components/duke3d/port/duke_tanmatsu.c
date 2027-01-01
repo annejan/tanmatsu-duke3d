@@ -6,6 +6,7 @@
 
 #include "duke_tanmatsu.h"
 
+#include "autorun.h"
 #include "crashlog.h"
 #include "music_tanmatsu.h"
 #include "sdl12_tanmatsu.h"
@@ -124,6 +125,9 @@ void duke_tanmatsu_start(const duke_addon_t* addon, void (*show_error_function)(
         ESP_LOGI(TAG, "Add-on %s%s%s, saved games in %s", addon->grp, addon->con ? " with " : "",
                  addon->con ? addon->con : "", path);
     }
+    if (autorun_active()) {
+        strlcpy(save_folder, AUTORUN_SAVE_FOLDER, sizeof(save_folder));
+    }
     game_argv[game_argc] = NULL;
     heap_caps_register_failed_alloc_callback(alloc_failed);
     esp_reset_reason_t reason = esp_reset_reason();
@@ -137,6 +141,7 @@ void duke_tanmatsu_start(const duke_addon_t* addon, void (*show_error_function)(
         ESP_LOGE(TAG, "Could not start the game task");
     }
     usb_mouse_start();
+    autorun_start();
 #ifndef DUKE_RELEASE
     xTaskCreatePinnedToCore(heartbeat_task, "duke-heartbeat", 3072, NULL, 2, NULL, 1);
 #endif
@@ -275,8 +280,12 @@ static void listing_read(void) {
 
 // An add-on keeps its saved games (game0.sav to game9.sav) in a folder of
 // its own: a game saved in one add-on does not load in another. True when
-// `path` is the name of a saved game, and the add-on has such a folder.
+// `path` is the name of a saved game, and the add-on has such a folder. A run
+// by script (autorun.h) has its own settings there as well.
 static bool is_saved_game(const char* path) {
+    if (autorun_active() && path != NULL && strcasecmp(path, "duke3d.cfg") == 0) {
+        return true;
+    }
     return save_folder[0] != '\0' && path != NULL && strlen(path) == 9 && strncasecmp(path, "game", 4) == 0 &&
            path[4] >= '0' && path[4] <= '9' && strcasecmp(path + 5, ".sav") == 0;
 }

@@ -1,0 +1,126 @@
+// SPDX-FileCopyrightText: 2027 Anne Jan Brouwer
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The game played by a script (autorun.h). In the debug build only.
+
+#include "autorun.h"
+
+#ifndef DUKE_RELEASE
+
+#include "cardtest.h"
+#include "duke_tanmatsu.h"
+#include "sdl12_tanmatsu.h"
+#include "sdlog.h"
+
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#define FOLDER DUKE_DATA_DIR "/" AUTORUN_SAVE_FOLDER
+
+static const char TAG[] = "autorun";
+
+static FILE* script;
+
+bool autorun_open(void) {
+    static const char from[] = DUKE_DATA_DIR "/keys.txt";
+    static const char to[]   = DUKE_DATA_DIR "/keys-done.txt";
+    if (access(from, F_OK) != 0) {
+        return false;
+    }
+    remove(to);
+    if (rename(from, to) != 0) {
+        return false;
+    }
+    script = fopen(to, "r");
+    if (script == NULL) {
+        return false;
+    }
+    mkdir(FOLDER, 0777);
+    remove(FOLDER "/duke3d.cfg");
+    for (int i = 0; i < 10; i++) {
+        char name[sizeof(FOLDER) + 16];
+        snprintf(name, sizeof(name), FOLDER "/game%d.sav", i);
+        remove(name);
+    }
+    ESP_LOGI(TAG, "AUTORUN start: keys");
+    return true;
+}
+
+bool autorun_active(void) {
+    return script != NULL;
+}
+
+static void shot(int seconds) {
+    int             w, h;
+    const uint16_t* picture = sdl12_video_last_picture(&w, &h);
+    uint16_t*       copy    = picture ? heap_caps_malloc(w * h * 2, MALLOC_CAP_SPIRAM) : NULL;
+    if (copy == NULL) {
+        ESP_LOGE(TAG, "No picture");
+        return;
+    }
+    memcpy(copy, picture, w * h * 2);
+    char name[sizeof(FOLDER) + 24];
+    snprintf(name, sizeof(name), FOLDER "/keys_%03d.raw", seconds);
+    FILE*      f    = fopen(name, "wb");
+    const bool good = f != NULL && fwrite(copy, 2, w * h, f) == (size_t)(w * h);
+    const bool kept = f != NULL && fclose(f) == 0 && good;
+    ESP_LOGI(TAG, "%s, %dx%d: %s", name, w, h, kept ? "written" : "FAILED");
+    free(copy);
+}
+
+static void autorun_task(void* arg) {
+    (void)arg;
+    while (sdl12_video_frame_number() == 0) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    const int64_t begin = esp_timer_get_time();
+    char          line[80], what[16];
+    while (fgets(line, sizeof(line), script) != NULL) {
+        float at;
+        int   ms = 0;
+        if (line[0] == '#' || sscanf(line, "%f %15s %d", &at, what, &ms) < 2) {
+            continue;
+        }
+        const int64_t wait = begin + (int64_t)(at * 1000000) - esp_timer_get_time();
+        if (wait > 0) {
+            vTaskDelay(pdMS_TO_TICKS(wait / 1000));
+        }
+        ESP_LOGI(TAG, "AUTORUN %.1f s: %s", (double)at, what);
+        if (strcmp(what, "leave") == 0) {
+            sdl12_events_script_power();
+        } else if (strcmp(what, "cardtest") == 0) {
+            cardtest_run(FOLDER);
+        } else if (strcmp(what, "shot") == 0) {
+            shot((int)at);
+        } else {
+            const uint32_t code = strtoul(what, NULL, 16);
+            sdl12_events_script_key(code, true);
+            vTaskDelay(pdMS_TO_TICKS(ms > 0 ? ms : 100));
+            sdl12_events_script_key(code, false);
+        }
+        sdlog_flush();
+    }
+    fclose(script);
+    ESP_LOGI(TAG, "AUTORUN end of the script");
+    vTaskDelete(NULL);
+}
+
+void autorun_start(void) {
+    // Above the picture, the sound and the input: the card's test must not
+    // wait in the middle, with the internal RAM full.
+    if (script != NULL && xTaskCreatePinnedToCore(autorun_task, "duke-autorun", 6144, NULL, 11, NULL, 1) != pdPASS) {
+        ESP_LOGE(TAG, "AUTORUN could not start");
+    }
+}
+
+#endif

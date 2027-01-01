@@ -7,6 +7,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -24,6 +25,17 @@ void sdl12_video_toggle_fps(void);
 
 /// How many frames the game has shown.
 unsigned sdl12_video_frame_number(void);
+
+#ifndef DUKE_RELEASE
+/// The picture that the game showed last, RGB565, or NULL. The game goes on
+/// drawing: copy it at once.
+const uint16_t* sdl12_video_last_picture(int* w, int* h);
+
+/// Press or release a key (a PC scancode), or the power button, as if it came
+/// from the keyboard. For a run by script (autorun.h).
+void sdl12_events_script_key(uint32_t code, bool pressed);
+void sdl12_events_script_power(void);
+#endif
 
 /// Stop taking the badge's input events, so that somebody else can read
 /// them (the error screen).

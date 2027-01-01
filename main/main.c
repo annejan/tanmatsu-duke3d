@@ -10,6 +10,8 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include "audio.h"
+#include "autorun.h"
 #include "bsp/device.h"
 #include "bsp/display.h"
 #include "bsp/input.h"
@@ -24,6 +26,7 @@
 #include "pax_gfx.h"
 #include "pax_text.h"
 #include "sdlog.h"
+#include "tpk_audio_launcher.h"
 
 static char const TAG[] = "main";
 
@@ -326,6 +329,10 @@ void app_main(void) {
         return;
     }
 
+    // The volume that the player set in the launcher. The volume keys change it
+    // for this run only.
+    audio_set_volume(tpk_audio_launcher_volume());
+
     if (mount_sd_card() != ESP_OK) {
         fatal_message("No SD card found.\n\nCopy DUKE3D.GRP to the folder " DUKE_FOLDER "\non the SD card.");
         return;
@@ -341,7 +348,9 @@ void app_main(void) {
     // instead. sdlog keeps the console it saw at the start.
     FILE* game_log = fopen(DUKE_DATA_DIR "/stdout.txt", "w");
     if (game_log != NULL) {
-        setvbuf(game_log, NULL, _IOLBF, 512);
+        // Not 512 bytes: a buffer of one sector goes to the card as it is, and
+        // it can be in the SPM, where the card's transfer is refused.
+        setvbuf(game_log, NULL, _IOLBF, 2048);
         stderr = game_log;
         stdout = game_log;
     }
@@ -366,8 +375,10 @@ void app_main(void) {
 
     // With an add-on that is not in the list the player gets the list also
     // for one game: it says why the add-on is not there.
-    int chosen = 0;
-    if (count > 1 || list_note[0] != '\0') {
+    // A run by script takes the game itself.
+    int        chosen   = 0;
+    const bool scripted = autorun_open();
+    if (!scripted && (count > 1 || list_note[0] != '\0')) {
         chosen = choose_game(ids, count);
         if (chosen < 0) {
 #ifndef DUKE_RELEASE

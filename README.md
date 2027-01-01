@@ -9,6 +9,7 @@ Build engine's software renderer.
 > **Status: work in progress.** The game plays on the Tanmatsu, with sound,
 > music and a USB mouse, at about 45 frames per second. It is little tested:
 > only the first levels, with the Atomic Edition and its three add-ons.
+> [CHANGELOG.md](CHANGELOG.md) has what is new in version 0.2.2.
 
 The app also builds for the Konsool, which is the same hardware.
 
@@ -79,7 +80,7 @@ The keys are Duke Nukem 3D's own. The defaults are:
 | Esc | Menu |
 | F1 to F6 | The game's F1 to F6: help, save, load, and so on |
 | Fn + F1 to F6 | The game's F7 to F12 |
-| Volume keys | Speaker volume |
+| Volume keys | Volume; the game starts at the launcher's |
 | Fn + F | Show or hide the frame rate |
 
 You can change them in Options, Keyboard Setup.
@@ -124,7 +125,9 @@ AppFS.
 
 This is the debug build. It writes a log to `/sd/duke3d/log.txt` and the
 game's messages to `/sd/duke3d/stdout.txt`. After a crash, it writes a
-report to the log of the next run. Add `RELEASE=1` to `make build` and
+report to the log of the next run. It also plays a script of key presses,
+`/sd/duke3d/keys.txt`, with nobody at the badge: see
+`components/duke3d/port/autorun.h`. Add `RELEASE=1` to `make build` and
 `make install` for the release build, which leaves all that out.
 
 ## How it works
@@ -197,6 +200,8 @@ Duke Nukem 3D for Tanmatsu has two licences, like Chocolate Duke3D:
 | Tanmatsu port (`main/`, `components/duke3d/port/`) | GPL-3.0-or-later |
 | `port/display.c`, `port/display.h` (from tanmatsu-lara) | MIT |
 | `port/sdlog.c`, `port/sdlog.h`, `port/audio.c`, `port/audio.h` (from tanmatsu-lara) | BSD-2-Clause |
+| `port/tpk_audio_launcher.c`, `port/tpk_audio_launcher.h` (from tanmatsu-port-kit) | BSD-2-Clause |
+| `port/cardtest.c`, `port/cardtest.h` (from tanmatsu-jazz2) | MIT |
 | SDL 1.2 headers (`components/duke3d/shim/`) | Zlib |
 | libADLMIDI (`components/adlmidi/libADLMIDI`) | GPL-3.0-or-later, with parts under GPL-2.0-or-later, LGPL-2.1-or-later, MIT and BSL-1.0 |
 | libADLMIDI component glue (`components/adlmidi`) | MIT |

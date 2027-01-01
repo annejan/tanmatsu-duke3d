@@ -292,6 +292,18 @@ unsigned sdl12_video_frame_number(void)
     return frame_number;
 }
 
+#ifndef DUKE_RELEASE
+const uint16_t* sdl12_video_last_picture(int* w, int* h)
+{
+    if (screen == NULL || !display_ready || !presented) {
+        return NULL;
+    }
+    *w = screen->w;
+    *h = screen->h;
+    return pictures[back ^ 1];
+}
+#endif
+
 int SDL_Flip(SDL_Surface* s)
 {
     SDL_UpdateRect(s, 0, 0, 0, 0);

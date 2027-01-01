@@ -14,3 +14,6 @@ CONFIG_ESP_DEBUG_STUBS_ENABLE=y
 CONFIG_ESP_WIFI_EXTRA_IRAM_OPT=n
 CONFIG_ESP_WIFI_SLP_IRAM_OPT=n
 CONFIG_BOOTLOADER_REGION_PROTECTION_ENABLE=n
+# LP RAM is not cacheable: an SD card buffer that malloc hands out there fails
+# its DMA (sdmmc_read_sectors_dma ... 0x106). Found by the OpenLara port.
+# CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP is not set

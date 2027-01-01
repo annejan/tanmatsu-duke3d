@@ -99,6 +99,8 @@ set(port_engine_srcs
 
 set(port_srcs
     port/audio.c
+    port/autorun.c
+    port/cardtest.c
     port/crashlog.c
     port/display.c
     port/duke_tanmatsu.c
@@ -108,6 +110,7 @@ set(port_srcs
     port/sdl12_events.c
     port/sdl12_video.c
     port/sdlog.c
+    port/tpk_audio_launcher.c
     port/usb_mouse.c
 )
 
@@ -227,7 +230,7 @@ idf_component_register(
     SRCS ${engine_srcs} ${game_srcs} ${audio_srcs} ${port_engine_srcs} ${port_srcs}
     INCLUDE_DIRS port
     PRIV_INCLUDE_DIRS shim ${C}/Engine/src ${C}/Game/src
-    PRIV_REQUIRES adlmidi badge-bsp badge_hid bootloader_support esp_driver_i2s esp_lcd esp_driver_ppa esp_mm esp_timer
+    PRIV_REQUIRES adlmidi badge-bsp badge_hid bootloader_support esp_driver_i2s esp_lcd esp_driver_ppa esp_mm esp_timer nvs_flash
     LDFRAGMENTS linker.lf
 )
 

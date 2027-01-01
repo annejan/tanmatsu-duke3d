@@ -623,6 +623,35 @@ static void start_drain(void)
     }
 }
 
+#ifndef DUKE_RELEASE
+void sdl12_events_script_key(uint32_t code, bool pressed)
+{
+    bsp_input_event_t event = {0};
+    if (code == BSP_INPUT_SCANCODE_SPACE) {
+        event.type                  = INPUT_EVENT_TYPE_NAVIGATION;
+        event.args_navigation.key   = BSP_INPUT_NAVIGATION_KEY_SPACE_M;
+        event.args_navigation.state = pressed;
+    } else {
+        event.type                   = INPUT_EVENT_TYPE_SCANCODE;
+        event.args_scancode.scancode = code | (pressed ? 0 : BSP_INPUT_SCANCODE_RELEASE_MODIFIER);
+    }
+    if (game_queue != NULL) {
+        xQueueSend(game_queue, &event, 0);
+    }
+}
+
+void sdl12_events_script_power(void)
+{
+    bsp_input_event_t event = {0};
+    event.type              = INPUT_EVENT_TYPE_ACTION;
+    event.args_action.type  = BSP_INPUT_ACTION_TYPE_POWER_BUTTON;
+    event.args_action.state = true;
+    if (game_queue != NULL) {
+        xQueueSend(game_queue, &event, 0);
+    }
+}
+#endif
+
 void sdl12_events_stop(void)
 {
     if (drain_handle != NULL) {
