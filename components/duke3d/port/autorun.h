@@ -21,6 +21,7 @@
 //   cardtest     the card with the internal RAM full, see cardtest.c
 //   leave        leave by the power button's way: the game saves its settings
 //
+// A line that comes late, after a slow one, moves the rest: the distances stay.
 // A line that starts with # is a comment. The run has saved games and a
 // duke3d.cfg of its own, in the folder test-save, and begins without any. It
 // takes the game itself, not an add-on (but see `list`). The release build has

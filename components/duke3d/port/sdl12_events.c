@@ -487,66 +487,86 @@ static SDLKey pad_key(int button)
     }
 }
 
+// What each button became when it went down: it stays that until it is let go.
+// A menu that opens lets go of the actions, and the button then does nothing
+// until it is pressed again.
+static enum { PAD_FREE, PAD_KEY, PAD_ACTION, PAD_SPENT } pad_as[PAD_BUTTONS];
+
+static void pad_change(int i, bool down, bool play)
+{
+    static SDLKey key[PAD_BUTTONS];
+    if (!down) {
+        if (pad_as[i] == PAD_KEY) {
+            push_key(key[i], false);
+        } else if (pad_as[i] == PAD_ACTION) {
+            duke_pad_action(i, false);
+        }
+        pad_as[i] = PAD_FREE;
+    } else if (play && i != PAD_START) {
+        pad_as[i] = PAD_ACTION;
+        duke_pad_action(i, true);
+    } else {
+        pad_as[i] = PAD_KEY;
+        key[i]    = pad_key(i);
+        push_key(key[i], true);
+        by_pad = true;
+        if (repeat_sym == key[i]) {
+            repeat_sym = SDLK_UNKNOWN;  // the menus repeat the arrows themselves
+        }
+    }
+}
+
 static void poll_pad(void)
 {
-    // What each button became when it went down: it stays that until it is let
-    // go. A menu that opens lets go of the actions, and the button then does
-    // nothing until it is pressed again.
-    static enum { PAD_FREE, PAD_KEY, PAD_ACTION, PAD_SPENT } as[PAD_BUTTONS];
-    static SDLKey   key[PAD_BUTTONS];
-    static unsigned waiting;  // went down, and not done yet
     static bool     was_play;
-    static unsigned frame[PAD_BUTTONS], looks[PAD_BUTTONS];
-    static int64_t  since[PAD_BUTTONS];
+    static unsigned unseen;  // changed, and the game did not look yet
+    static unsigned frame, looks;
+    static int64_t  changed;
 
-    unsigned       pressed;
-    const unsigned down = usb_pad_buttons(&pressed);
-    const bool     play = duke_pad_in_play();
+    const bool play = duke_pad_in_play();
     if (play != was_play) {
         was_play = play;
-        waiting  = 0;
         for (int i = 0; i < PAD_BUTTONS; i++) {
-            if (as[i] == PAD_ACTION) {
+            if (pad_as[i] == PAD_ACTION) {
                 duke_pad_action(i, false);
-                as[i] = PAD_SPENT;
+                pad_as[i] = PAD_SPENT;
             }
         }
     }
-    waiting |= pressed;
 
-    for (int i = 0; i < PAD_BUTTONS; i++) {
-        const unsigned bit = 1u << i;
-        if (as[i] == PAD_FREE && (waiting & bit)) {
-            waiting &= ~bit;
-            since[i] = esp_timer_get_time();
-            frame[i] = sdl12_video_frame_number();
-            looks[i] = duke_pad_looks();
-            if (play && i != PAD_START) {
-                as[i] = PAD_ACTION;
-                duke_pad_action(i, true);
-            } else {
-                as[i]  = PAD_KEY;
-                key[i] = pad_key(i);
-                push_key(key[i], true);
-                by_pad = true;
-                if (repeat_sym == key[i]) {
-                    repeat_sym = SDLK_UNKNOWN;  // the menus repeat the arrows themselves
-                }
-            }
-        } else if (as[i] != PAD_FREE && !(down & bit)) {
-            // The game looks at its keys once a frame, and in play 30 times a
-            // second. A tap that ended before that waits for it, but not for a
-            // game that shows no frames.
-            const bool seen = sdl12_video_frame_number() - frame[i] >= 2 && (as[i] != PAD_ACTION || duke_pad_looks() != looks[i]);
-            if (as[i] != PAD_SPENT && !seen && esp_timer_get_time() - since[i] < 250000) {
-                continue;
-            }
-            if (as[i] == PAD_KEY) {
-                push_key(key[i], false);
-            } else if (as[i] == PAD_ACTION) {
-                duke_pad_action(i, false);
-            }
-            as[i] = PAD_FREE;
+    // The game looks at its keys once a frame, and in play 30 times a second. In
+    // a menu each change waits until the game has seen the one before: three
+    // times down and then A is just that. In play only the same button waits,
+    // and everything after Start, which opens the menu. Some screens show no
+    // frames.
+    if ((sdl12_video_frame_number() - frame >= 2 && (!play || duke_pad_looks() != looks)) ||
+        esp_timer_get_time() - changed > 250000) {
+        unseen = 0;
+    }
+    int  i;
+    bool down;
+    while (usb_pad_change(&i, &down)) {
+        if (unseen & (!play || (unseen & 1u << PAD_START) ? ~0u : 1u << i)) {
+            break;
+        }
+        pad_change(i, down, play);
+        usb_pad_change_done();
+        if (play && i >= PAD_STICK_UP) {
+            continue;  // no button for the game: see duke_pad_move()
+        }
+        unseen |= 1u << i;
+        frame   = sdl12_video_frame_number();
+        looks   = duke_pad_looks();
+        changed = esp_timer_get_time();
+    }
+    unsigned held = 0;
+    for (i = 0; i < PAD_BUTTONS; i++) {
+        held |= (unsigned)(pad_as[i] != PAD_FREE) << i;
+    }
+    held = usb_pad_lost(held);
+    for (i = 0; i < PAD_BUTTONS; i++) {
+        if (held >> i & 1) {
+            pad_change(i, false, play);
         }
     }
 }
