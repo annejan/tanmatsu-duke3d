@@ -6,8 +6,8 @@
   works in the list of add-ons, in every menu and for the questions too. The
   README has its buttons. A game that you save with it gets the level's name.
 
-Saved games, settings and keys stay as they are. Checked with a made-up gamepad by
-script, not with a real one.
+Saved games, settings and keys stay as they are. Played by hand with
+a gamepad, and checked by script with a made-up one.
 
 ## 0.2.2 (2027-01-01)
 
